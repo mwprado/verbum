@@ -6,7 +6,7 @@
 
 Name:           verbum
 Version:        0.5.0
-Release:        76%{?dist}
+Release:        77%{?dist}
 Summary:        Multilingual dictionary and lexical service for GNOME
 
 License:        MIT AND GPL-3.0-or-later
@@ -137,6 +137,12 @@ update-mime-database mime-check
 %{_datadir}/metainfo/%{appid}.metainfo.xml
 
 %changelog
+* Sun Dec 06 2026 Moacyr Prado - 0.5.0-77
+- Make configured compiled dictionary folders the authoritative active library.
+- Read VLF 3 TEI P5 and VLF 2 in place without consulting legacy managed files.
+- Preserve managed registrations, support reversible folder mode and active-path inspection.
+- Refresh folder catalogs atomically and reset navigation on library switches.
+
 * Sun Dec 06 2026 Moacyr Prado - 0.5.0-76
 - Register compiled VLF folders in place from Preferences and CLI.
 - Preserve external files on unregister; report conflicting identities.

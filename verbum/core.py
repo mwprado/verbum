@@ -30,6 +30,11 @@ CREATE TABLE IF NOT EXISTS dictionary_folders(path TEXT PRIMARY KEY);
 CREATE TABLE IF NOT EXISTS external_dictionaries(
  id TEXT PRIMARY KEY, folder TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS folder_entries(
+ folder TEXT NOT NULL, path TEXT NOT NULL,
+ id TEXT NOT NULL, slug TEXT NOT NULL, manifest TEXT NOT NULL,
+ PRIMARY KEY(folder,path)
+);
 """
 
 def normalize(text):
@@ -112,35 +117,83 @@ class Registry:
         self.root.mkdir(mode=0o700, parents=True, exist_ok=True)
         self.path = self.root / "registry.sqlite"
         with closing(sqlite3.connect(self.path)) as db:
+            existed = db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='folder_entries'").fetchone()
             db.executescript(REGISTRY)
+            db.execute("BEGIN IMMEDIATE")
+            # Migrate release 76 external registrations without touching files.
+            db.execute("""INSERT OR IGNORE INTO folder_entries(folder,path,id,slug,manifest)
+                          SELECT e.folder,d.path,d.id,d.slug,d.manifest
+                          FROM external_dictionaries e JOIN dictionaries d ON d.id=e.id""")
+            db.execute("DELETE FROM dictionaries WHERE id IN (SELECT id FROM external_dictionaries)")
+            db.execute("DELETE FROM external_dictionaries")
+            refresh = [] if existed else [row[0] for row in db.execute("SELECT path FROM dictionary_folders")]
+            db.commit()
+        # An old registration may have skipped a VLF due to a managed identity
+        # conflict. Discover the real folder contents once during migration.
+        for path in refresh:
+            if Path(path).is_dir():
+                self.scan_folder(path)
 
-    def list(self, language=None, origin=None, function=None):
+    def folder_mode(self):
         with closing(sqlite3.connect(self.path)) as db:
-            rows = db.execute("SELECT d.manifest,d.path,e.folder FROM dictionaries d LEFT JOIN external_dictionaries e ON e.id=d.id ORDER BY d.slug").fetchall()
-        result = [json.loads(raw) for raw, path, folder in rows
-                  if folder is None or Path(path).is_file()]
-        return [m for m in result if
+            return db.execute("SELECT 1 FROM dictionary_folders LIMIT 1").fetchone() is not None
+
+    def _active_rows(self, db=None):
+        """One source of truth for list, dictionary lookup, browse and search.
+
+        Configured folders are authoritative, even when empty or offline.
+        Newer folders have priority across duplicate IDs/slugs. Managed
+        registrations are retained but never consulted in folder mode.
+        """
+        if db is None:
+            with closing(sqlite3.connect(self.path)) as conn:
+                conn.execute("BEGIN")
+                return self._active_rows(conn)
+        if not db.execute("SELECT 1 FROM dictionary_folders LIMIT 1").fetchone():
+            return [(json.loads(raw), Path(path), None) for raw, path in
+                    db.execute("SELECT manifest,path FROM dictionaries ORDER BY slug")]
+        rows = db.execute("""SELECT e.manifest,e.path,e.folder
+                             FROM folder_entries e JOIN dictionary_folders f ON e.folder=f.path
+                             ORDER BY f.rowid DESC,e.path""")
+        result, ids, slugs = [], set(), set()
+        for raw, path, folder in rows:
+            if not Path(path).is_file():
+                continue
+            manifest = json.loads(raw)
+            if manifest["id"] in ids or manifest["slug"] in slugs:
+                continue
+            ids.add(manifest["id"])
+            slugs.add(manifest["slug"])
+            result.append((manifest, Path(path), folder))
+        return sorted(result, key=lambda row: row[0]["slug"])
+
+    def _selected_rows(self, language=None, origin=None, function=None):
+        return [(m, path, folder) for m, path, folder in self._active_rows() if
                 (not language or language in [m["language"], *m.get("languages", [])])
                 and (not origin or origin == m["origin"])
                 and (not function or function in [m["function"], *m.get("functions", [])])]
 
+    def list(self, language=None, origin=None, function=None):
+        return [m for m, _, _ in self._selected_rows(language, origin, function)]
+
+    def active_paths(self):
+        return [{"slug": m["slug"], "id": m["id"], "format_version": m.get("format_version"),
+                 "path": str(path), "folder": folder} for m, path, folder in self._active_rows()]
+
     def dictionary(self, identifier):
-        with closing(sqlite3.connect(self.path)) as db:
-            row = db.execute("SELECT manifest,path FROM dictionaries WHERE slug=? OR id=?",
-                             (identifier, identifier)).fetchone()
-        if row is None:
-            raise ValueError("Unknown dictionary: " + identifier)
-        return json.loads(row[0]), Path(row[1])
+        for m, path, _ in self._active_rows():
+            if identifier in (m["slug"], m["id"]):
+                return m, path
+        raise ValueError("Unknown dictionary: " + identifier)
 
     def folders(self):
         with closing(sqlite3.connect(self.path)) as db:
-            rows = db.execute("SELECT f.path,count(e.id) FROM dictionary_folders f LEFT JOIN external_dictionaries e ON e.folder=f.path GROUP BY f.path ORDER BY f.path").fetchall()
+            rows = db.execute("SELECT f.path,count(e.path) FROM dictionary_folders f LEFT JOIN folder_entries e ON e.folder=f.path GROUP BY f.path ORDER BY f.rowid DESC").fetchall()
         return [{"path": path, "registered": count, "available": Path(path).is_dir()}
                 for path, count in rows]
 
     def external_ids(self):
-        with closing(sqlite3.connect(self.path)) as db:
-            return {row[0] for row in db.execute("SELECT id FROM external_dictionaries")}
+        return {m["id"] for m, _, folder in self._active_rows() if folder is not None}
 
     def scan_folder(self, folder):
         from .folders import scan_folder
@@ -150,8 +203,7 @@ class Registry:
         path = str(Path(folder).expanduser().resolve())
         with closing(sqlite3.connect(self.path)) as db:
             db.execute("BEGIN IMMEDIATE")
-            count = db.execute("DELETE FROM dictionaries WHERE id IN (SELECT id FROM external_dictionaries WHERE folder=?)", (path,)).rowcount
-            db.execute("DELETE FROM external_dictionaries WHERE folder=?", (path,))
+            count = db.execute("DELETE FROM folder_entries WHERE folder=?", (path,)).rowcount
             db.execute("DELETE FROM dictionary_folders WHERE path=?", (path,))
             db.commit()
         return count
@@ -160,15 +212,16 @@ class Registry:
         """Unregister the active VLF, retaining a private recovery copy."""
         with closing(sqlite3.connect(self.path)) as db:
             db.execute("BEGIN IMMEDIATE")
+            if db.execute("SELECT 1 FROM dictionary_folders LIMIT 1").fetchone():
+                for m, path, folder in self._active_rows(db):
+                    if identifier in (m["id"], m["slug"]):
+                        db.execute("DELETE FROM folder_entries WHERE folder=? AND path=?", (folder, str(path)))
+                        db.commit()
+                        return None
+                raise ValueError("Dicionário não encontrado na biblioteca ativa")
             row = db.execute("SELECT id,path FROM dictionaries WHERE slug=? OR id=?", (identifier, identifier)).fetchone()
             if row is None:
                 raise ValueError("Dicionário não encontrado")
-            external = db.execute("SELECT 1 FROM external_dictionaries WHERE id=?", (row[0],)).fetchone()
-            if external:
-                db.execute("DELETE FROM external_dictionaries WHERE id=?", (row[0],))
-                db.execute("DELETE FROM dictionaries WHERE id=?", (row[0],))
-                db.commit()
-                return None
             path = Path(row[1])
             base = (self.root / "dictionaries").resolve()
             if not path.resolve().is_relative_to(base) or path.suffix != ".vlf" or path.is_symlink():
@@ -193,6 +246,8 @@ class Registry:
 
     def import_entries(self, metadata, entries, *, total=None, progress=None, cancel=None, rebuild=None, resource_loader=None):
         check_cancel(cancel)
+        if self.folder_mode():
+            raise ValueError("Biblioteca externa ativa: a importação nativa VLF 3 ainda não está disponível. Desvincule as pastas para usar o importador VLF 2.")
         m = manifest_info(metadata)
         previous = None
         if rebuild:
@@ -259,6 +314,8 @@ class Registry:
             with closing(sqlite3.connect(self.path)) as registry:
                 registry.execute("BEGIN IMMEDIATE")
                 check_cancel(cancel)
+                if registry.execute("SELECT 1 FROM dictionary_folders LIMIT 1").fetchone():
+                    raise ValueError("Biblioteca ativa alterada durante a importação.")
                 report("publish", count)
                 try:
                     if rebuild:
@@ -514,11 +571,11 @@ class Registry:
             return []
         if mode not in ("smart", "prefix", "exact", "fulltext"):
             raise ValueError("Invalid search mode")
-        selected = self.list(language, origin, function)
+        rows = self._selected_rows(language, origin, function)
         if dictionary:
-            selected = [m for m in selected if dictionary in (m["slug"], m["id"])]
-        with closing(sqlite3.connect(self.path)) as registry:
-            paths = dict(registry.execute("SELECT id,path FROM dictionaries"))
+            rows = [row for row in rows if dictionary in (row[0]["slug"], row[0]["id"])]
+        selected = [m for m, _, _ in rows]
+        paths = {m["id"]: path for m, path, _ in rows}
         if mode == "smart":
             from .search import ranked_search
             return ranked_search(self, query, selected, paths, limit)

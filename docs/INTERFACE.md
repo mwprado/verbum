@@ -57,16 +57,27 @@ e não introduz trigramas.
 
 Preferências → Dicionários → Pastas de dicionários permite selecionar
 diretórios locais, procurar arquivos VLF recursivamente, atualizar a
-lista ou desvincular a pasta. O registro guarda caminhos absolutos e
-não copia nem modifica os arquivos externos. Identidades conflitantes
-não são substituídas automaticamente. A atualização é explícita.
-Remover uma pasta ou um dicionário externo só desvincula o registro.
-Pastas indisponíveis permanecem cadastradas; bases ausentes são
-omitidas da busca. Atualizar a pasta pode cadastrar novamente bases
-desvinculadas individualmente.
+lista ou desvincular a pasta. Com uma ou mais pastas cadastradas, somente
+os arquivos dessas pastas integram a biblioteca ativa: lista, busca,
+navegação e mídia. Não há fallback à biblioteca local antiga enquanto
+uma pasta estiver cadastrada, inclusive quando estiver vazia ou
+indisponível. Ao desvincular a última pasta, volta a biblioteca local.
+O registro e os arquivos originais são preservados.
+
+Entre pastas diferentes, a última pasta adicionada tem prioridade
+para identidades repetidas. Dentro da mesma pasta (incluindo subpastas),
+duplicatas de slug ou UUID são sinalizadas e não selecionadas
+arbitrariamente. A atualização explícita reconstrói o catálogo da pasta
+em transação única. Remover uma pasta ou dicionário externo só
+desvincula o registro; atualizar pode recadastrar um arquivo externo.
 
 VLF 2 e VLF 3 experimental podem ser lidos em paralelo. O leitor
 TEI é um adaptador do subconjunto gerado pelo conversor atual, não
 um renderizador genérico do TEI P5. O cadastro inspeciona a estrutura,
 identidade e primeiro verbete, sem certificar validade de todo o XML.
-Não há migração automática nem substituição de bases registradas.
+A interface e CLI usam a mesma resolução de caminhos. O comando
+verbum active-paths exibe os arquivos efetivamente consultados.
+
+O importador existente ainda grava VLF 2 na biblioteca local e não
+está habilitado quando pastas externas formam a biblioteca ativa.
+A importação nativa VLF 3 será uma etapa distinta.

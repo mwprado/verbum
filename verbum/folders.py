@@ -50,32 +50,43 @@ def scan_folder(registry, folder):
         dirs[:] = sorted(d for d in dirs if not Path(directory, d).is_symlink())
         candidates.extend(Path(directory, name) for name in sorted(files)
                           if name.lower().endswith(".vlf") and not Path(directory, name).is_symlink())
-    with closing(sqlite3.connect(registry.path)) as db:
-        db.execute("INSERT OR IGNORE INTO dictionary_folders VALUES (?)", (str(path),))
-        db.commit()
-    for candidate in candidates:
+    valid = []
+    for candidate in sorted(candidates):
         try:
-            manifest = inspect_vlf(candidate)
-            with closing(sqlite3.connect(registry.path)) as db:
-                db.execute("BEGIN IMMEDIATE")
-                if not db.execute("SELECT 1 FROM dictionary_folders WHERE path=?", (str(path),)).fetchone():
-                    raise ValueError("Pasta removida durante a leitura")
-                existing = db.execute("SELECT id,slug,path FROM dictionaries WHERE id=? OR slug=? OR path=?",
-                                      (manifest["id"], manifest["slug"], str(candidate))).fetchall()
-                if existing:
-                    item = {"path": str(candidate), "slug": manifest["slug"],
-                            "registered_paths": [row[2] for row in existing]}
-                    if len(existing) == 1 and existing[0] == (manifest["id"], manifest["slug"], str(candidate)):
-                        result["already_registered"].append(item)
-                    else:
-                        result["conflicts"].append(item)
-                    continue
-                db.execute("INSERT INTO dictionaries VALUES (?,?,?,?)",
-                           (manifest["id"], manifest["slug"], str(candidate), json.dumps(manifest, ensure_ascii=False)))
-                db.execute("INSERT INTO external_dictionaries VALUES (?,?)", (manifest["id"], str(path)))
-                db.commit()
-                result["added"].append({"path": str(candidate), "slug": manifest["slug"],
-                                        "format_version": manifest["format_version"]})
-        except (OSError, sqlite3.Error, ValueError, TypeError, KeyError) as exc:
+            valid.append((candidate, inspect_vlf(candidate)))
+        except (OSError, sqlite3.Error, ValueError, TypeError, KeyError, AttributeError) as exc:
             result["errors"].append({"path": str(candidate), "error": str(exc)})
+    # Do not choose arbitrarily between two editions of the same identity
+    # inside one directory tree. Keep neither until the ambiguity is resolved.
+    from collections import Counter
+    ids = Counter(m["id"] for _, m in valid)
+    slugs = Counter(m["slug"] for _, m in valid)
+    unique = []
+    for candidate, manifest in valid:
+        if ids[manifest["id"]] > 1 or slugs[manifest["slug"]] > 1:
+            result["conflicts"].append({
+                "path": str(candidate), "slug": manifest["slug"],
+                "registered_paths": [str(p) for p, m in valid if p != candidate and
+                    (m["id"] == manifest["id"] or m["slug"] == manifest["slug"])]})
+        else:
+            unique.append((candidate, manifest))
+    # A missing/unreadable tree is not a successful empty refresh.
+    if not path.is_dir() or any(item["path"] == str(path) for item in result["errors"]):
+        raise ValueError("Pasta indisponível durante a leitura: " + str(path))
+    with closing(sqlite3.connect(registry.path)) as db:
+        db.execute("BEGIN IMMEDIATE")
+        previous = {row[0]: (row[1], row[2], row[3]) for row in db.execute(
+            "SELECT path,id,slug,manifest FROM folder_entries WHERE folder=?", (str(path),))}
+        db.execute("INSERT OR IGNORE INTO dictionary_folders VALUES (?)", (str(path),))
+        db.execute("DELETE FROM folder_entries WHERE folder=?", (str(path),))
+        for candidate, manifest in unique:
+            raw = json.dumps(manifest, ensure_ascii=False)
+            db.execute("INSERT INTO folder_entries VALUES (?,?,?,?,?)",
+                       (str(path), str(candidate), manifest["id"], manifest["slug"], raw))
+            item = {"path": str(candidate), "slug": manifest["slug"], "format_version": manifest["format_version"]}
+            target = "already_registered" if previous.get(str(candidate)) == (
+                manifest["id"], manifest["slug"], raw) else "added"
+            result[target].append(item)
+        db.commit()
+    result["active"] = registry.active_paths()
     return result

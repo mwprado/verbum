@@ -401,6 +401,7 @@ class Window(Adw.ApplicationWindow):
     def refresh_dictionaries(self):
         old_dictionary = self.selected_dictionary()
         self.manifests = self.registry.list()
+        self.import_action.set_enabled(not self.importing and not self.registry.folder_mode())
         self.populate_sidebar(old_dictionary)
 
     def populate_sidebar(self, preferred=None):
@@ -1257,7 +1258,7 @@ class Window(Adw.ApplicationWindow):
         self.preferences_page = page
         self.preferences.add(page)
         folders = Adw.PreferencesGroup(title="Pastas de dicionários",
-            description="Usa arquivos VLF no local original, inclusive VLF 3 experimental. Não substitui edições instaladas.")
+            description="As pastas cadastradas definem a biblioteca ativa (VLF 2 ou VLF 3 TEI P5). Sem pastas, usa a biblioteca local anterior.")
         page.add(folders)
         busy = self.importing or getattr(self, "folder_busy", False)
         add = Adw.ActionRow(title="Adicionar pasta")
@@ -1278,17 +1279,20 @@ class Window(Adw.ApplicationWindow):
             row.add_suffix(remove)
             folders.add(row)
         external = self.registry.external_ids()
-        installed = Adw.PreferencesGroup(title="Dicionários instalados")
+        folder_mode = self.registry.folder_mode()
+        installed = Adw.PreferencesGroup(title="Dicionários da biblioteca ativa")
         page.add(installed)
-        import_row = Adw.ActionRow(title="Importar dicionário")
+        import_row = Adw.ActionRow(title="Importar dicionário",
+            subtitle="Importador VLF 2 disponível na biblioteca local" if folder_mode else "")
         import_control = button("Importar", lambda *_: (self.preferences.hide(), self.show_import_dialog()))
         import_control.set_valign(Gtk.Align.CENTER)
-        import_control.set_sensitive(not busy)
+        import_control.set_sensitive(not busy and not folder_mode)
         import_row.add_suffix(import_control)
         installed.add(import_row)
         self.rebuild_buttons = []
         self.remove_buttons = []
         manifests = self.registry.list()
+        active_paths = {item["id"]: item["path"] for item in self.registry.active_paths()}
         for m in manifests:
             is_external = m["id"] in external
             kind = " · Pasta externa" if is_external else ""
@@ -1296,6 +1300,7 @@ class Window(Adw.ApplicationWindow):
                 kind += " · VLF 3 experimental"
             row = Adw.ActionRow(title=GLib.markup_escape_text(m["title"]),
                                 subtitle=GLib.markup_escape_text(m["language"] + " · " + m["origin"] + kind))
+            row.set_tooltip_text(active_paths.get(m["id"], ""))
             if not is_external:
                 control = button("Reconstruir", lambda _, item=m: self.rebuild_dictionary(item))
                 control.set_valign(Gtk.Align.CENTER)
@@ -1330,6 +1335,18 @@ class Window(Adw.ApplicationWindow):
         self.choose_file("Selecionar pasta de dicionários VLF",
                          Gtk.FileChooserAction.SELECT_FOLDER, self.scan_dictionary_folder)
 
+    def reset_library_navigation(self):
+        self.generation += 1
+        self.history = []
+        self.history_position = -1
+        self.history_target = None
+        self.browse_positions.clear()
+        self.browse_current_hit = None
+        self.browse_current_index = None
+        clear(self.results)
+        self.show_empty()
+        self.update_history_buttons()
+
     def scan_dictionary_folder(self, path):
         if self.importing or getattr(self, "folder_busy", False):
             return
@@ -1337,7 +1354,7 @@ class Window(Adw.ApplicationWindow):
         self.populate_preferences()
         def complete(result, error):
             self.folder_busy = False
-            self.browse_positions.clear()
+            self.reset_library_navigation()
             self.refresh_dictionaries()
             self.populate_preferences()
             if error:
@@ -1346,7 +1363,7 @@ class Window(Adw.ApplicationWindow):
             message = f'{len(result["added"])} adicionado(s) · {len(result["already_registered"])} já cadastrado(s) · {len(result["conflicts"])} conflito(s) · {len(result["errors"])} erro(s)'
             self.toast_overlay.add_toast(Adw.Toast.new(message))
             details = [item["path"] + "\n" + item["error"] for item in result["errors"]]
-            details.extend(item["path"] + "\nEdição já registrada em: " + ", ".join(item["registered_paths"])
+            details.extend(item["path"] + "\nIdentidade duplicada na mesma pasta: " + ", ".join(item["registered_paths"])
                            for item in result["conflicts"])
             if details:
                 self.show_error_dialog("Arquivos não vinculados", "\n\n".join(details), transient=self.preferences or self)
@@ -1356,7 +1373,7 @@ class Window(Adw.ApplicationWindow):
         if self.importing or getattr(self, "folder_busy", False):
             return
         dialog = Adw.MessageDialog(transient_for=self.preferences or self, heading="Desvincular pasta?",
-            body=path + "\n\nSomente os registros serão removidos. Os arquivos VLF permanecerão no disco.")
+            body=path + "\n\nSomente os registros serão removidos. Os arquivos VLF permanecerão no disco. Se for a última pasta, a biblioteca local será reativada.")
         dialog.add_response("cancel", "Cancelar")
         dialog.add_response("remove", "Desvincular")
         dialog.set_close_response("cancel")
@@ -1368,7 +1385,7 @@ class Window(Adw.ApplicationWindow):
             except Exception as exc:
                 self.show_error_dialog("Não foi possível desvincular", exc, transient=self.preferences or self)
                 return
-            self.browse_positions.clear()
+            self.reset_library_navigation()
             self.refresh_dictionaries()
             self.populate_preferences()
         dialog.connect("response", response)
@@ -1408,6 +1425,9 @@ class Window(Adw.ApplicationWindow):
 
     def show_import_dialog(self, *_, rebuild=None):
         if self.importing:
+            return
+        if self.registry.folder_mode():
+            self.show_error_dialog("Biblioteca externa ativa", "O importador VLF 2 grava na biblioteca local. A importação nativa VLF 3 ainda está em desenvolvimento.")
             return
         if getattr(self, "import_dialog", None):
             self.import_dialog.present()
@@ -1706,7 +1726,7 @@ class Window(Adw.ApplicationWindow):
                 GLib.source_remove(self.import_timer)
                 self.import_timer = 0
             self.import_panel.set_visible(False)
-            self.import_action.set_enabled(True)
+            self.import_action.set_enabled(not self.registry.folder_mode())
             for control in (
                 getattr(self, "rebuild_buttons", [])
                 + getattr(self, "remove_buttons", [])
@@ -1771,7 +1791,7 @@ class Window(Adw.ApplicationWindow):
                 GLib.source_remove(self.import_timer)
                 self.import_timer = 0
             self.import_panel.set_visible(False)
-            self.import_action.set_enabled(True)
+            self.import_action.set_enabled(not self.registry.folder_mode())
             for control in getattr(self, "rebuild_buttons", []) + getattr(self, "remove_buttons", []):
                 control.set_sensitive(True)
             if isinstance(error, ImportCancelled):
