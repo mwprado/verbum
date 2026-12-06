@@ -6,7 +6,7 @@
 
 Name:           verbum
 Version:        0.5.0
-Release:        73%{?dist}
+Release:        74%{?dist}
 Summary:        Multilingual dictionary and lexical service for GNOME
 
 License:        MIT AND GPL-3.0-or-later
@@ -137,6 +137,11 @@ update-mime-database mime-check
 %{_datadir}/metainfo/%{appid}.metainfo.xml
 
 %changelog
+* Sun Dec 06 2026 Moacyr Prado - 0.5.0-74
+- Recognize numeric-list aliases for the fourth legacy Luft container row
+- Preserve the original row and recover lexical entries from the nominal PKLZ
+- Reject unknown fourth-row aliases rather than reporting four lexical entries
+
 * Sun Dec 06 2026 Moacyr Prado - 0.5.0-73
 - Recover misimported four-record Luft containers during TEI conversion
 - Preserve original source rows and recovered OCR record provenance

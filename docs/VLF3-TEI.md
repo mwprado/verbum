@@ -63,7 +63,10 @@ Pinned version: https://tei-c.org/Vault/P5/4.12.0/doc/tei-p5-doc/en/html/
 ## Repairing previously misimported Luft containers
 
 A VLF 2 with exactly the four keys metadados, entradas, indice and
-estatisticas is a container, not four lexical entries. For a recognized
+estatisticas is a container, not four lexical entries. For recognized
+regency dictionaries, the observed numeric-list alias (e.g. [4462])
+for indice is also accepted; unknown fourth-row aliases fail explicitly.
+The source row retains its original lemma for provenance. For a recognized
 regency dictionary, expand the original PKLZ from its stored source_path.
 If only a structured dictionary of records survives in the legacy VLF,
 recover those records. A flattened list is not parsed heuristically;

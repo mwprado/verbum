@@ -256,16 +256,23 @@ def entry_xml(entry_id, lemma, lang, payload, resource_mime):
     return entry, referenced
 
 
-_LUFT_KEYS = {"metadados", "entradas", "indice", "estatisticas"}
+_LUFT_CORE_KEYS = {"metadados", "entradas", "estatisticas"}
 
 
 def _recover_luft(db, manifest, source_override=None):
     # Limit the inspection to five rows, even for very large dictionaries.
     rows = db.execute("SELECT id,lemma FROM source_records LIMIT 5").fetchall()
-    if len(rows) != 4 or {row[1] for row in rows} != _LUFT_KEYS:
+    names = {row[1] for row in rows}
+    if len(rows) != 4 or len(names) != 4 or not _LUFT_CORE_KEYS.issubset(names):
         return None
+    index_key = next(iter(names - _LUFT_CORE_KEYS))
     if category_for(manifest) != "regency":
         raise ValueError("Contêiner importado como quatro verbetes; fonte não reconhecida")
+    # Legacy index maps could contain a lexical field named "palavra",
+    # causing the old importer to promote an index value to the row lemma.
+    # Accept the observed numeric-list alias only within this container.
+    if index_key != "indice" and not re.fullmatch(r"\[\s*\d+(?:\s*,\s*\d+)*\s*\]", index_key):
+        raise ValueError("Luft: quarto registro do contêiner não reconhecido: " + index_key)
     source = source_override or manifest.get("source_path")
     expected = _luft_kind(manifest.get("title")) or _luft_kind(manifest.get("slug"))
     if source and Path(source).expanduser().is_file():
@@ -281,7 +288,7 @@ def _recover_luft(db, manifest, source_override=None):
         container = {}
         for lemma, raw in db.execute("SELECT lemma,payload FROM source_records"):
             payload = json.loads(raw)
-            container[lemma] = {k: v for k, v in payload.items() if k not in
+            container["indice" if lemma == index_key else lemma] = {k: v for k, v in payload.items() if k not in
                 ("lemma", "language", "definition", "raw_definition", "senses",
                  "grammar", "legacy_tail", "legacy_entries", "homograph", "source_lemma")}
         records = container["entradas"]

@@ -84,3 +84,38 @@ class TEIStagingTests(unittest.TestCase):
             failed = convert_collection(reg, Path(root) / "missing")
             self.assertIn("PKLZ original", failed[0]["error"])
             self.assertEqual(list((Path(root) / "missing").glob("*.vlf")), [])
+
+    def test_expand_nominal_luft_with_legacy_index_alias(self):
+        import gzip
+        import pickle
+        from verbum.importers import _legacy_entry
+        with tempfile.TemporaryDirectory() as root:
+            reg = Registry(root)
+            path = Path(root) / "dicionario-reg-nom-luft.pklz"
+            container = {
+                "metadados": {"titulo": "Regência nominal", "tipo": "regencia_nominal"},
+                "entradas": [
+                    {"lema": "acessível", "texto_ocr": "a: acessível a todos."},
+                    {"lema": "apto", "texto_ocr": "a, para: apto para o trabalho."},
+                ],
+                "indice": {"palavra": [4462], "apto": [2]},
+                "estatisticas": {"entradas": 2},
+            }
+            path.write_bytes(gzip.compress(pickle.dumps(container)))
+            entries = [_legacy_entry(value, key) for key, value in container.items()]
+            entries[2]["lemma"] = "[4462]"
+            original = reg.import_entries(dict(title="dicionario reg nom luft",
+                origin="legacy-luft-nom", language="und", function="general",
+                license="CC0", source_path=str(path)), entries)
+            result = convert_dictionary(reg, original["slug"], Path(root) / "staged")
+            self.assertEqual(result["expanded"], 2)
+            self.assertEqual(result["converted"], 2)
+            self.assertEqual(result["unresolved"], 0)
+            with sqlite3.connect(result["path"]) as db:
+                self.assertEqual({r[0] for r in db.execute("SELECT lemma FROM entries")},
+                                 {"acessível", "apto"})
+                self.assertEqual(db.execute(
+                    "SELECT status FROM source_records WHERE lemma='[4462]'"
+                ).fetchone()[0], "container-expanded")
+                self.assertEqual(db.execute("SELECT count(*) FROM recovered_records").fetchone()[0], 2)
+            self.assertEqual(reg.dictionary(original["slug"])[1], Path(original["path"]))
