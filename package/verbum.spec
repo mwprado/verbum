@@ -6,7 +6,7 @@
 
 Name:           verbum
 Version:        0.5.0
-Release:        78%{?dist}
+Release:        79%{?dist}
 Summary:        Multilingual dictionary and lexical service for GNOME
 
 License:        MIT AND GPL-3.0-or-later
@@ -137,6 +137,11 @@ update-mime-database mime-check
 %{_datadir}/metainfo/%{appid}.metainfo.xml
 
 %changelog
+* Sun Dec 06 2026 Moacyr Prado - 0.5.0-79
+- Separate pronunciation, syllabification, stress and regional usage from source IDs.
+- Repair existing phonetic VLF3 XML and FTS without rewriting original records.
+- Display phonetic information through the TEI reader.
+
 * Sun Dec 06 2026 Moacyr Prado - 0.5.0-78
 - Interpret Houaiss Apple DictionaryService XML instead of flattened record dumps.
 - Preserve source provenance, lexical class and usage notes in TEI.

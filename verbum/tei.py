@@ -89,6 +89,12 @@ def prepare_payload(payload):
     apple = structure_apple(p, p.get("lemma", "") or p.get("titulo", ""))
     if apple is not None:
         return apple
+    from .phonetic import structure_phonetic
+    phonetic = structure_phonetic(p, p.get("lemma", ""))
+    if phonetic is not None:
+        if isinstance(p.get("homograph"), int):
+            phonetic["homograph"] = p["homograph"]
+        return phonetic
     description = p.get("descricao")
     if not isinstance(description, str) or not description.strip():
         description = None
@@ -137,6 +143,10 @@ def entry_xml(entry_id, lemma, lang, payload, resource_mime):
         node(form, "hyph", syllable)
     for pronunciation in strings(p.get("phonetics") or p.get("phonetic") or p.get("pronunciation")):
         node(form, "pron", pronunciation)
+    for value in strings(p.get("regional_variety")):
+        node(form, "usg", value, type="geo")
+    for value in strings(p.get("stressed_syllable")):
+        node(entry, "note", value, type="stress")
     for variant in strings(p.get("variants")):
         node(node(entry, "form", type="variant"), "orth", variant)
     grammar = p.get("grammar")

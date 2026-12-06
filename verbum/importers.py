@@ -655,6 +655,13 @@ def _legacy_entry(record, lemma=None):
         if homograph is not None:
             entry.setdefault("homograph", homograph)
         entry["lemma"] = candidate
+        from .phonetic import structure_phonetic
+        phonetic = structure_phonetic(entry, candidate)
+        if phonetic is not None:
+            phonetic["source"] = {"format": "structured-phonetic", "record": entry}
+            if homograph is not None:
+                phonetic["homograph"] = homograph
+            return phonetic
         if not any(key in entry for key in ("definition", "definitions", "senses")):
             payload = {k: v for k, v in entry.items() if k != "lemma"}
             entry["definition"] = _legacy_definition(payload)

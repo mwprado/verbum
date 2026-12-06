@@ -59,6 +59,7 @@ def entry_view(raw):
     if form is not None:
         out["syllabification"] = "-".join(texts(form, Q("hyph")))
         out["pronunciations"] = texts(form, Q("pron"))
+        out["regional_variety"] = texts(form, Q("usg") + "[@type='geo']")
         for pron in form.findall(Q("pron")):
             lang = pron.get("{%s}lang" % XML)
             archive = {"en-GB": "gb_hwd_pron", "en-US": "us_hwd_pron"}.get(lang, "sound")
@@ -83,7 +84,7 @@ def entry_view(raw):
                 result.append({"text": content(quote), "audio_indices": audio(cit, "exa_pron")})
         return result
     def notes(parent):
-        return [("Uso: " if e.get("type") == "usage" else "") + content(e)
+        return [({"usage": "Uso: ", "stress": "Sílaba tônica: "}.get(e.get("type"), "")) + content(e)
                 for e in parent.findall(Q("note")) if content(e)]
     def related(parent):
         return texts(parent, Q("xr") + "/" + Q("ref"))

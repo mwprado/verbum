@@ -923,7 +923,8 @@ class Window(Adw.ApplicationWindow):
             parts.append(syllables.strip())
         if isinstance(grammar, dict):
             parts += values(grammar.get("pos")) + values(grammar.get("notes"))
-        parts += values(e.get("pronunciations")) + values(e.get("regency_labels"))
+        parts += values(e.get("pronunciations")) + values(e.get("phonetics")) + values(e.get("regency_labels"))
+        parts += values(e.get("regional_variety"))
         if parts:
             meta = label(" · ".join(parts), "dim-label")
             meta.add_css_class("verbum-grammar")
@@ -1110,6 +1111,8 @@ class Window(Adw.ApplicationWindow):
             self.detail.append(label("Etimologia", "heading"))
             self.detail.append(label(etymology))
 
+        for value in values(e.get("stressed_syllable")):
+            self.detail.append(label("Sílaba tônica: " + value, "dim-label"))
         for note in values(e.get("notes")):
             self.detail.append(label(note, "dim-label"))
 
