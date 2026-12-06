@@ -9,6 +9,7 @@ class GtkTests(unittest.TestCase):
         from gi.repository import Gtk
         with tempfile.TemporaryDirectory() as root:
             app = Application(root)
+            app.set_application_id("io.github.mwprado.Verbum.Test" + self._testMethodName.replace("_", ""))
             self.assertTrue(app.register(None))
             app.registry.import_entries(dict(title="Demo", language="en", origin="demo",
                 function="general", license="CC0"), [{"lemma":"sample","definition":"Synthetic entry"}])
@@ -67,22 +68,45 @@ class GtkTests(unittest.TestCase):
         from verbum.gtk import Application, Window
         with tempfile.TemporaryDirectory() as root:
             app = Application(root)
+            app.set_application_id("io.github.mwprado.Verbum.Test" + self._testMethodName.replace("_", ""))
             self.assertTrue(app.register(None))
             for origin, entries in (
-                ("alpha", [{"lemma":"abacate"}, {"lemma":"casa"}, {"lemma":"casar"}]),
-                ("beta", [{"lemma":"casa"}, {"lemma":"casamento"}]),
+                ("alpha", [{"lemma":"abacate", "definition":"Fruto."},
+                           {"lemma":"casa", "definition":"Habitação."},
+                           {"lemma":"casar", "definition":"Contrair matrimônio."}]),
+                ("beta", [{"lemma":"casa", "definition":"Edifício da segunda fonte."},
+                          {"lemma":"casamento", "definition":"União conjugal."}]),
             ):
                 app.registry.import_entries(dict(title=origin, language="pt-br", origin=origin,
                     function="general", license="CC0"), entries)
             win = Window(app, app.registry)
             try:
                 win.work = lambda fn, done: done(fn(), None)
+
+                def assert_detail(lemma, definition):
+                    self.assertEqual(win.detail.get_first_child().get_first_child().get_text(), lemma)
+                    from gi.repository import Gtk
+                    def texts(widget):
+                        if isinstance(widget, Gtk.Label):
+                            yield widget.get_text()
+                        child = widget.get_first_child()
+                        while child is not None:
+                            yield from texts(child)
+                            child = child.get_next_sibling()
+                    self.assertIn(definition, list(texts(win.detail)))
+
                 win.run_search_now()
+                assert_detail("abacate", "Fruto.")
                 self.assertTrue(win.browse_controls.get_visible())
                 self.assertFalse(win.scope.get_visible())
                 self.assertEqual(win.results.get_selected_row().hit["entry"]["lemma"], "abacate")
                 win.navigate_word(1)
                 self.assertEqual(win.results.get_selected_row().hit["entry"]["lemma"], "casa")
+                assert_detail("casa", "Habitação.")
+                win.navigate_word(-1)
+                assert_detail("abacate", "Fruto.")
+                win.navigate_word(1)
+                assert_detail("casa", "Habitação.")
                 win.jump_browse("C")
                 self.assertIn("alphabet-index-current", win.alphabet_buttons["C"].get_css_classes())
                 win.search.set_text("casar")
@@ -100,6 +124,15 @@ class GtkTests(unittest.TestCase):
                     sources.add(row.hit["dictionary"])
                     row = row.get_next_sibling()
                 self.assertEqual(len(sources), 2)
+                win.dictionary.select_row(win.dictionary.get_row_at_index(1))
+                self.assertTrue(win.scope_current.get_active())
+                self.assertEqual(win.search.get_text(), "casa")
+                assert_detail("casa", "Edifício da segunda fonte.")
+                win.search.set_text("")
+                win.run_search_now()
+                assert_detail("casa", "Edifício da segunda fonte.")
+                win.dictionary.select_row(win.dictionary.get_row_at_index(0))
+                assert_detail("casa", "Habitação.")
                 win.search.set_text("")
                 win.run_search_now()
                 self.assertTrue(win.browse_controls.get_visible())

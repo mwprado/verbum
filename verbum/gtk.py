@@ -446,7 +446,15 @@ class Window(Adw.ApplicationWindow):
         if not self.refreshing_filters:
             self.browse_current_hit = None
             self.browse_current_index = None
-            self.schedule_search()
+            # Clicking a dictionary explicitly selects its search scope.
+            self.updating_scope = True
+            try:
+                if self.selected_dictionary():
+                    self.scope_current.set_active(True)
+            finally:
+                self.updating_scope = False
+            self.history_target = None
+            self.run_search_now()
 
     def searching(self):
         return bool(self.search.get_text().strip())
@@ -655,9 +663,14 @@ class Window(Adw.ApplicationWindow):
         if hits and auto_select:
             row = chosen or self.results.get_row_at_index(0)
             self.restoring_history = target is not None
+            self.rendering_hits = True
             try:
+                # Explicitly render the initial entry, even if GTK selected
+                # this row while the list was being populated.
                 self.results.select_row(row)
+                self.select_result(self.results, row)
             finally:
+                self.rendering_hits = False
                 self.restoring_history = False
             self.scroll_to_row(row)
         else:
@@ -683,7 +696,7 @@ class Window(Adw.ApplicationWindow):
         row = self.results.get_selected_row()
         browse = not self.searching()
         self.word_previous.set_sensitive(bool(row and (
-            row.get_previous_sibling() or (browse and self.list_has_before))))
+            row.get_prev_sibling() or (browse and self.list_has_before))))
         self.word_next.set_sensitive(bool(row and (
             row.get_next_sibling() or (browse and self.list_has_after))))
 
@@ -735,7 +748,7 @@ class Window(Adw.ApplicationWindow):
         row = self.results.get_selected_row()
         if row is None:
             return
-        neighbor = row.get_previous_sibling() if direction < 0 else row.get_next_sibling()
+        neighbor = row.get_prev_sibling() if direction < 0 else row.get_next_sibling()
         if neighbor is not None:
             self.results.select_row(neighbor)
             self.scroll_to_row(neighbor)
@@ -808,6 +821,11 @@ class Window(Adw.ApplicationWindow):
         self.update_mode()
         self.word_previous.set_sensitive(False)
         self.word_next.set_sensitive(False)
+        history_target = self.history_target
+        self.render_hits([], auto_select=False)
+        self.history_target = history_target
+        self.reset_detail()
+        self.detail.append(label("Carregando verbete…", "dim-label"))
         language = self.filter_value(self.language, self.language_keys)
         kind = self.filter_value(self.kind, self.kind_keys)
         if not query:

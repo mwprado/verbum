@@ -6,7 +6,7 @@
 
 Name:           verbum
 Version:        0.5.0
-Release:        66%{?dist}
+Release:        67%{?dist}
 Summary:        Multilingual dictionary and lexical service for GNOME
 
 License:        MIT AND GPL-3.0-or-later
@@ -137,6 +137,12 @@ update-mime-database mime-check
 %{_datadir}/metainfo/%{appid}.metainfo.xml
 
 %changelog
+* Sun Dec 06 2026 Moacyr Prado - 0.5.0-67
+- Fix GTK4 previous-sibling API and automatic entry rendering
+- Open selected dictionaries immediately and preserve the search query
+- Test the actual definition panel after dictionary and word selection
+- Isolate GTK test application registrations
+
 * Sun Dec 06 2026 Moacyr Prado - 0.5.0-66
 - Declare python3-tomli build and runtime dependencies on EL9
 - Keep Fedora and EL10 on their native tomllib implementation
