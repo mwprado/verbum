@@ -105,6 +105,46 @@ class HouaissImportTests(unittest.TestCase):
                   "xml": '<d:entry xmlns:d="' + APPLE + '">'}
         self.assertEqual(structure_apple(record, "teste")["definitions"], ["Definição <literal>"])
 
+    def test_audit_original_binary_and_audio_links(self):
+        from verbum.houaiss import APPLE
+        from verbum.houaiss_audit import audit_houaiss
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            path = root / "houaiss.pklz"
+            raw = [{"titulo": "teste", "indices": ["teste"],
+                    "xml": '<d:entry xmlns:d="' + APPLE + '" xmlns="http://www.w3.org/1999/xhtml">'
+                           '<span class="example">Um exemplo.</span><audio src="a.mp3"/></d:entry>',
+                    "audio": b"ID3\xff\x00"}]
+            path.write_bytes(gzip.compress(pickle.dumps(raw)))
+            media = root / "media"
+            media.mkdir()
+            (media / "a.mp3").write_bytes(b"ID3")
+            result = audit_houaiss(path, media)
+            self.assertEqual(result["xml"]["xml_parsed"], 1)
+            self.assertEqual(result["xml"]["xml_with_explicit_examples"], 1)
+            self.assertEqual(result["xml"]["audio_link_candidates"], 1)
+            self.assertEqual(result["binary_candidates"]["mp3_candidates"], 1)
+            self.assertEqual(result["media_inventory"]["audio_files"], 1)
+
+    def test_apple_projection_keeps_embedded_media_and_examples(self):
+        from verbum.houaiss import structure_apple
+        from verbum.tei import entry_xml, NS
+        from verbum.tei_reader import entry_view
+        from lxml import etree as ET
+        digest = "a" * 64
+        record = {"lemma": "teste", "titulo": "teste", "indices": ["teste"],
+                  "texto": "teste\nDefinição.",
+                  "media": [{"sha256": digest, "mime": "audio/mpeg", "type": "audio", "archive": "exa_pron", "name": "ex.mp3"}],
+                  "senses": [{"example_details": [{"text": "Um exemplo.", "audio_indices": [0]}]}]}
+        projected = structure_apple(record, "teste")
+        self.assertEqual(projected["media"], record["media"])
+        self.assertEqual(projected["example_details"][0]["audio_indices"], [0])
+        entry, referenced = entry_xml(1, "teste", "pt-br", record, {digest: "audio/mpeg"})
+        self.assertEqual(referenced, {digest})
+        view = entry_view(ET.tostring(entry, encoding="unicode"))
+        self.assertEqual(view["senses"][0]["example_details"][0]["text"], "Um exemplo.")
+        self.assertEqual(view["media"][0]["sha256"], digest)
+
 
 if __name__ == "__main__":
     unittest.main()

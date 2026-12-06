@@ -277,7 +277,7 @@ def _validate_pickle_value(value, *, depth=0, items=None):
     raise ValueError("Pickle legado contém tipo não permitido: " + type(value).__name__)
 
 
-def _load_legacy_pickle(source):
+def _load_legacy_pickle(source, *, json_safe=True):
     path = Path(source).expanduser().resolve()
     raw = path.read_bytes()
     if len(raw) > 2 * 1024 * 1024 * 1024:
@@ -292,7 +292,7 @@ def _load_legacy_pickle(source):
     except (pickle.UnpicklingError, EOFError, AttributeError, ValueError, TypeError) as exc:
         raise ValueError("Pickle legado inválido ou não seguro: " + str(exc)) from exc
     _validate_pickle_value(value, items=[0])
-    return _json_safe_legacy(value)
+    return _json_safe_legacy(value) if json_safe else value
 
 
 def _json_safe_legacy(value):

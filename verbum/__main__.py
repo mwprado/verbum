@@ -42,6 +42,10 @@ def main(argv=None):
     phonetic = sub.add_parser("repair-phonetic", help="Rebuild pronunciation TEI without internal source identifiers")
     phonetic.add_argument("--output", required=True, type=Path)
     phonetic.add_argument("--dictionary", default="und-legacy-dicionario-fonetico-general")
+    audit = sub.add_parser("audit-houaiss", help="Inventory the original Houaiss source without modifying it")
+    audit.add_argument("source", nargs="?", type=Path)
+    audit.add_argument("--media-dir", type=Path)
+    audit.add_argument("--dictionary", default="pt-br-houaiss-general")
     tei = sub.add_parser("convert-tei", help="Stage VLF 3 TEI P5 conversions without activating them")
     tei.add_argument("--output", required=True, type=Path)
     tei.add_argument("--dictionary", help="Convert one dictionary by slug or UUID; default: all installed")
@@ -92,6 +96,15 @@ def main(argv=None):
         elif args.command == "repair-phonetic":
             from .houaiss_repair import repair_phonetic
             result = repair_phonetic(registry, args.output, args.dictionary)
+        elif args.command == "audit-houaiss":
+            from .houaiss_audit import audit_houaiss
+            source = args.source
+            if source is None:
+                manifest, _ = registry.dictionary(args.dictionary)
+                source = manifest.get("source_path")
+                if not source:
+                    raise ValueError("Informe o caminho da fonte original do Houaiss.")
+            result = audit_houaiss(source, args.media_dir)
         elif args.command == "convert-tei":
             from .tei import convert_collection
             result = convert_collection(registry, args.output, args.schema, args.dictionary, args.source)

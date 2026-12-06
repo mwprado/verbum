@@ -89,4 +89,47 @@ def structure_apple(record, lemma):
     out = {"lemma": lemma, "definitions": definitions, "usage_notes": usage}
     if labels:
         out["grammar"] = {"notes": labels}
+    # The Apple markup is not the only possible source of lexical detail.
+    # Carry explicit structured examples and existing resource references
+    # through unchanged; never silently drop audio index associations.
+    import copy
+    for key in ("media", "pronunciation_indices", "phonetics", "phonetic",
+                "pronunciation", "syllabification", "variants", "etymology",
+                "synonyms", "antonyms", "references", "translations", "homograph"):
+        if key in record:
+            out[key] = copy.deepcopy(record[key])
+    details = []
+    seen = set()
+    def add_examples(container):
+        candidates = container.get("example_details", [])
+        if not isinstance(candidates, list):
+            candidates = []
+        plain = container.get("examples", [])
+        if isinstance(plain, str):
+            plain = [plain]
+        if isinstance(plain, list):
+            candidates = candidates + [{"text": item} for item in plain if isinstance(item, str)]
+        for item in candidates:
+            if not isinstance(item, dict) or not isinstance(item.get("text"), str) or not item["text"].strip():
+                continue
+            indices = item.get("audio_indices", [])
+            if not isinstance(indices, list):
+                indices = []
+            key = (item["text"], tuple(v for v in indices if isinstance(v, int)))
+            if key in seen:
+                continue
+            # Do not duplicate a plain example already supplied with audio.
+            if not key[1] and any(other[0] == key[0] for other in seen):
+                continue
+            seen.add(key)
+            details.append(copy.deepcopy(item))
+    add_examples(record)
+    for sense in record.get("senses", []) if isinstance(record.get("senses"), list) else []:
+        if isinstance(sense, dict):
+            add_examples(sense)
+    for item in record.get("unassigned_examples", []) if isinstance(record.get("unassigned_examples"), list) else []:
+        if isinstance(item, dict):
+            add_examples({"example_details": [item]})
+    if details:
+        out["example_details"] = details
     return out
