@@ -161,7 +161,7 @@ class GtkTests(unittest.TestCase):
                 ("Longman", "longman", "en", "learner", []),
                 ("Áureo", "aureo", "pt-br", "general", []),
                 ("Rocha Pombo", "rocha", "pt-br", "synonyms", []),
-                ("Luft", "luft", "pt-br", "regency", []),
+                ("dicionario reg ver luft", "legacy-dicionario-reg-ver-luft", "und", "general", []),
                 ("Trilíngue", "tri", "pt-br", "bilingual", ["en", "fr"]),
                 ("Fonte", "source", "und", "unknown", []),
             ):
@@ -182,6 +182,8 @@ class GtkTests(unittest.TestCase):
                 self.assertEqual(rows[0].get_header().get_text(), "Significados e acepções")
                 self.assertIsNone(rows[1].get_header())
                 self.assertEqual(rows[2].get_header().get_text(), "Sinônimos e antônimos")
+                self.assertEqual(rows[3].get_header().get_text(), "Regência")
+                self.assertEqual(rows[3].title_text, "Luft — Verbal")
                 self.assertIsNone(win.dictionary.get_row_at_index(6))
                 win.dictionary.select_row(rows[3])
                 win.refresh_dictionaries()

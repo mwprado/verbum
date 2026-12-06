@@ -16,7 +16,10 @@ from .catalog import catalog_list
 from .importers import IMPORT_FORMATS, import_dictionary
 from .media import get_media
 from .result_labels import result_labels
-from .taxonomy import CATEGORIES, CATEGORY_NAMES, category_for, language_tag, alphabetical_key
+from .taxonomy import (
+    CATEGORIES, CATEGORY_NAMES, category_for, language_tag, alphabetical_key,
+    display_name_override,
+)
 
 APP_ID = "io.github.mwprado.Verbum"
 
@@ -63,7 +66,7 @@ def dictionary_identity(manifest):
     """Return compact source name and optional edition title for display."""
     if not isinstance(manifest, dict):
         return "", ""
-    source = manifest.get("display_name")
+    source = display_name_override(manifest) or manifest.get("display_name")
     if not isinstance(source, str) or not source.strip():
         source = SOURCE_NAMES.get(manifest.get("origin"), manifest.get("title", ""))
     source = str(source).strip()
@@ -106,6 +109,7 @@ class Window(Adw.ApplicationWindow):
             .dictionary-icon-phraseological { color: #1c71d8; }
             .dictionary-icon-terminological { color: #2ec27e; }
             .dictionary-icon-ideological { color: #c64600; }
+            .dictionary-icon-onomastic { color: #613583; }
             .dictionary-icon-orthographic { color: #9141ac; }
             .dictionary-icon-regency { color: #986a44; }
             .dictionary-icon-synonyms { color: #b5830b; }

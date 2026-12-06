@@ -19,13 +19,19 @@ e acepções, independentemente de público ou língua.
 
 Ordem: Significados e acepções; Sinônimos e antônimos; Regência;
 Ortográficos; Fonéticos e ortoépicos; Etimológicos; Bilíngues e
-multilíngues; Fraseológicos; Terminológicos; Ideológicos e analógicos.
-Funções não reconhecidas permanecem acessíveis em Outros dicionários.
+multilíngues; Fraseológicos; Terminológicos; Ideológicos e analógicos;
+Onomásticos. Funções não reconhecidas e obras interpretativas como
+dicionários de sonhos permanecem acessíveis em Outros dicionários.
 
 Os idiomas aparecem como [pt], [en], [pt-en-fr], derivados de language
 e languages, com variantes regionais reduzidas ao código base e sem
 duplicatas. Metadados insuficientes mantêm [und] ou [mul], sem inferir
 línguas. Os códigos, slugs e manifests originais do VLF são preservados.
+Para títulos legados conhecidos, a taxonomia resolve a finalidade,
+o nome de apresentação e os idiomas ausentes com perfis explícitos.
+Isso corrige a apresentação de fontes antigas com general/und sem
+reescrever os arquivos ou o registro. Outros títulos desconhecidos
+não recebem idiomas inferidos automaticamente.
 
 ## Modo livro
 

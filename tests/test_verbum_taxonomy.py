@@ -1,6 +1,6 @@
 import unittest
 
-from verbum.taxonomy import category_for, language_tag, alphabetical_key
+from verbum.taxonomy import category_for, language_tag, alphabetical_key, display_name_override
 
 
 class TaxonomyTests(unittest.TestCase):
@@ -26,3 +26,33 @@ class TaxonomyTests(unittest.TestCase):
     def test_alphabetical_key(self):
         self.assertEqual(alphabetical_key("Áureo"), "aureo")
         self.assertEqual(alphabetical_key("É"), "e")
+
+    def test_reported_installed_collection(self):
+        # Actual titles/functions from the user's legacy registry.
+        cases = (
+            ("VOLP", "pt-br", "orthographic", "orthographic", "[pt]"),
+            ("dicionario aurelio", "und", "general", "general", "[pt]"),
+            ("Houaiss", "pt-br", "general", "general", "[pt]"),
+            ("dicionario nomes", "und", "general", "onomastic", "[pt]"),
+            ("dicionario sonhos", "und", "general", "other", "[pt]"),
+            ("dicionario ingles portugues", "und", "general", "bilingual", "[en-pt]"),
+            ("babylon ingles portugues", "und", "general", "bilingual", "[en-pt]"),
+            ("dicionario fonetico", "und", "general", "phonetic", "[pt]"),
+            ("dicionario 1913", "und", "general", "general", "[pt]"),
+            ("Dicionário de Sinônimos da Língua Portuguesa", "pt-br", "synonyms", "synonyms", "[pt]"),
+            ("dicionario reg ver luft", "und", "general", "regency", "[pt]"),
+            ("dicionario reg nom luft", "und", "general", "regency", "[pt]"),
+        )
+        for title, lang, function, expected, tag in cases:
+            with self.subTest(title=title):
+                manifest = dict(title=title, language=lang, function=function)
+                original = dict(manifest)
+                self.assertEqual(category_for(manifest), expected)
+                self.assertEqual(language_tag(manifest), tag)
+                self.assertEqual(manifest, original)
+        self.assertEqual(display_name_override({"title": "dicionario reg nom luft"}), "Luft — Nominal")
+        self.assertEqual(display_name_override({"title": "Dicionário-reg-ver-Luft"}), "Luft — Verbal")
+        self.assertEqual(category_for({"title": "Dicionário de língua com regência",
+                                       "function": "general"}), "general")
+        self.assertEqual(category_for({"title": "dicionario fonetico",
+                                       "function": "etymological"}), "etymological")
