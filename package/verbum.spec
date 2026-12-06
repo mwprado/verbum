@@ -6,7 +6,7 @@
 
 Name:           verbum
 Version:        0.5.0
-Release:        68%{?dist}
+Release:        69%{?dist}
 Summary:        Multilingual dictionary and lexical service for GNOME
 
 License:        MIT AND GPL-3.0-or-later
@@ -137,6 +137,12 @@ update-mime-database mime-check
 %{_datadir}/metainfo/%{appid}.metainfo.xml
 
 %changelog
+* Sun Dec 06 2026 Moacyr Prado - 0.5.0-69
+- Place the permanent search entry directly in the native header bar
+- Show the search scope row only while a query is active
+- Identify the current dictionary or global scope in the results heading
+- Preserve alphabet navigation and the icon-free GNOME sidebar title
+
 * Sun Dec 06 2026 Moacyr Prado - 0.5.0-68
 - Use a native Adw.WindowTitle in the sidebar header without an application icon
 - Preserve the installed application icon and dictionary navigation icons

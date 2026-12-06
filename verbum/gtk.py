@@ -203,9 +203,9 @@ class Window(Adw.ApplicationWindow):
         self.forward.connect("clicked", lambda *_: self.navigate_history(1))
         header.pack_start(self.back)
         header.pack_start(self.forward)
-        self.content_title = Adw.WindowTitle(title="Verbum")
-        header.set_title_widget(self.content_title)
-        self.search = Gtk.SearchEntry(placeholder_text="Buscar verbetes", hexpand=True)
+        self.search = Gtk.SearchEntry(placeholder_text="Buscar verbetes",
+                                      hexpand=True, width_chars=32)
+        header.set_title_widget(self.search)
         menu = Gio.Menu()
         def add_action(name, callback):
             action = Gio.SimpleAction.new(name, None)
@@ -251,9 +251,11 @@ class Window(Adw.ApplicationWindow):
         self.filters.append(self.kind)
         left.insert_child_after(self.filters, heading)
 
+        # Search is always in the native header bar.  Only the scope row
+        # occupies a second line when a query is active.
         self.search_bar = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8,
-                                  margin_start=12, margin_end=12, margin_top=10, margin_bottom=10)
-        self.search_bar.append(self.search)
+                                  margin_start=12, margin_end=12, margin_top=6, margin_bottom=6,
+                                  halign=Gtk.Align.END, visible=False)
         self.scope = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL)
         self.scope.add_css_class("linked")
         self.scope_current = Gtk.ToggleButton(label="Dicionário atual", active=True)
@@ -275,7 +277,9 @@ class Window(Adw.ApplicationWindow):
         self.reader_pane.set_resize_start_child(False)
         self.reader_pane.set_shrink_start_child(False)
         self.results_title = label("Verbetes", "heading")
+        self.results_title.set_selectable(False)
         self.results_title.set_margin_start(8)
+        self.results_title.set_margin_top(8)
         words.append(self.results_title)
         self.results = Gtk.ListBox(selection_mode=Gtk.SelectionMode.SINGLE)
         self.results.add_css_class("navigation-sidebar")
@@ -470,11 +474,14 @@ class Window(Adw.ApplicationWindow):
         finally:
             self.updating_scope = False
         global_search = searching and self.scope_all.get_active()
-        self.content_title.set_title("Todos os dicionários" if global_search else name or "Verbum")
-        self.content_title.set_subtitle("" if global_search else edition)
         self.scope.set_visible(searching)
+        self.search_bar.set_visible(searching)
         self.browse_controls.set_visible(bool(selected) and not searching)
-        self.results_title.set_text("Resultados" if searching else "Verbetes")
+        source = "Todos os dicionários" if global_search else name
+        title = "Resultados" if searching else "Verbetes"
+        self.results_title.set_text(title + (" · " + source if source else ""))
+        self.results_title.set_tooltip_text(None if global_search else edition or None)
+        self.search.set_placeholder_text("Buscar verbetes")
 
     def on_scope_changed(self, control):
         if not self.updating_scope and control.get_active():
@@ -846,7 +853,9 @@ class Window(Adw.ApplicationWindow):
                 self.show_empty("Falha na pesquisa", str(error))
                 self.status.set_text(str(error))
                 return
-            self.results_title.set_text(f"Resultados ({len(hits)})")
+            source = ("Todos os dicionários" if self.scope_all.get_active()
+                      else self.scope_current.get_label())
+            self.results_title.set_text(f"Resultados ({len(hits)}) · {source}")
             self.render_hits(hits)
             if hits and all(h.get("match") == "similar" for h in hits):
                 self.status.set_text("Palavras semelhantes encontradas.")

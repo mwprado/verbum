@@ -3,8 +3,10 @@
 A interface GTK4/libadwaita tem três áreas: dicionários à esquerda,
 lista de verbetes ao centro e leitura à direita. O cabeçalho lateral
 exibe o título Verbum (Adw.WindowTitle) e o menu, sem ícone de aplicativo.
-O ícone oficial permanece no lançador e na janela Sobre. A pesquisa
-permanece visível abaixo do cabeçalho do dicionário.
+O ícone oficial permanece no lançador e na janela Sobre. O campo de
+pesquisa permanece visível diretamente no cabeçalho principal, como
+no Nautilus. O seletor de escopo ocupa uma segunda linha somente
+durante a pesquisa. A fonte atual aparece no título da lista.
 
 ## Modo livro
 
