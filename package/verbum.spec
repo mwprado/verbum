@@ -6,7 +6,7 @@
 
 Name:           verbum
 Version:        0.5.0
-Release:        65%{?dist}
+Release:        66%{?dist}
 Summary:        Multilingual dictionary and lexical service for GNOME
 
 License:        MIT AND GPL-3.0-or-later
@@ -24,6 +24,12 @@ BuildRequires:  libadwaita
 BuildRequires:  desktop-file-utils
 BuildRequires:  libappstream-glib
 BuildRequires:  shared-mime-info
+
+# EL9 uses Python 3.9, which needs the TOML parser backport.
+%if 0%{?rhel} == 9
+BuildRequires:  python3-tomli
+Requires:       python3-tomli
+%endif
 
 %if 0%{?fedora}
 Requires:       python3 >= 3.12
@@ -131,6 +137,11 @@ update-mime-database mime-check
 %{_datadir}/metainfo/%{appid}.metainfo.xml
 
 %changelog
+* Sun Dec 06 2026 Moacyr Prado - 0.5.0-66
+- Declare python3-tomli build and runtime dependencies on EL9
+- Keep Fedora and EL10 on their native tomllib implementation
+- Fix missing TOML parser during the RPM check phase
+
 * Sun Dec 06 2026 Moacyr Prado - 0.5.0-65
 - Redesign GTK reader with book and search modes
 - Add permanent search field and current/all dictionaries scope selector
