@@ -82,3 +82,18 @@ records, not container rows. Missing lemmas or lexical content fail the
 conversion rather than silently dropping entries. New Luft imports
 distinguish nominal and verbal editions. Existing VLF 2 identities
 remain untouched.
+
+## Luft lexical quality pass (release 75)
+
+The TEI converter separates explicitly numbered, sequential senses with
+recognized local grammatical labels. It removes a repeated uppercase
+headword, keeps uncertain OCR readings, and joins split words only when
+the dictionary's own intact vocabulary supports the result. Clitic
+hyphens are retained. Suspected foreign headword tails are excluded from
+lexical XML and FTS, preserved in lexical_review and in the original
+source/recovered record. No automatic reassignment to another headword
+is made. Entry-wide OCR regency candidates are retained as evidence in
+the audit rather than asserted as sense-level grammar. The
+lexical_quality_report metadata counts review-required entries, foreign
+headwords, segmented entries and hyphen operations. This is a conservative
+pass, not complete OCR correction or TEI schema validation.

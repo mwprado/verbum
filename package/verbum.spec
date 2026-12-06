@@ -6,7 +6,7 @@
 
 Name:           verbum
 Version:        0.5.0
-Release:        74%{?dist}
+Release:        75%{?dist}
 Summary:        Multilingual dictionary and lexical service for GNOME
 
 License:        MIT AND GPL-3.0-or-later
@@ -137,6 +137,12 @@ update-mime-database mime-check
 %{_datadir}/metainfo/%{appid}.metainfo.xml
 
 %changelog
+* Sun Dec 06 2026 Moacyr Prado - 0.5.0-75
+- Segment explicit Luft senses and attach only local regency labels.
+- Detect foreign headwords conservatively; quarantine overflow in lexical_review.
+- Repair split words using source vocabulary evidence; retain ambiguous cases.
+- Report lexical review counts without altering original sources or GTK.
+
 * Sun Dec 06 2026 Moacyr Prado - 0.5.0-74
 - Recognize numeric-list aliases for the fourth legacy Luft container row
 - Preserve the original row and recover lexical entries from the nominal PKLZ

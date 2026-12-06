@@ -119,3 +119,43 @@ class TEIStagingTests(unittest.TestCase):
                 ).fetchone()[0], "container-expanded")
                 self.assertEqual(db.execute("SELECT count(*) FROM recovered_records").fetchone()[0], 2)
             self.assertEqual(reg.dictionary(original["slug"])[1], Path(original["path"]))
+
+    def test_luft_segmentation_keeps_foreign_text_in_audit(self):
+        import gzip
+        import pickle
+        from verbum.importers import _legacy_entry
+        with tempfile.TemporaryDirectory() as root:
+            reg = Registry(root)
+            path = Path(root) / "dicionario-reg-ver-luft.pklz"
+            text = ("ASSISTIR 1. TD(D: Ajudar; acompanhar moribun- do. "
+                    "/ 2. TI: Presenciar. / 3. TI: Caber. | "
+                    "ASSOALHAR! (lig. a soalho) TD: Colocar assoalho.")
+            container = {"metadados": {"titulo": "Regência verbal"},
+                "entradas": [{"lema": "ASSISTIR", "texto_ocr": text,
+                              "regencias_declaradas_ocr": ["TD", "TI", "TDp"],
+                              "preposicoes_candidatas": ["a", "por"]},
+                             {"lema": "ASSOALHAR", "texto_ocr": "TD: Colocar assoalho."},
+                             {"lema": "MORIBUNDO", "texto_ocr": "moribundo; moribundo."}],
+                "indice": {}, "estatisticas": {}}
+            path.write_bytes(gzip.compress(pickle.dumps(container)))
+            original = reg.import_entries(dict(title="dicionario reg ver luft",
+                origin="legacy-luft-ver", language="und", function="general", license="CC0",
+                source_path=str(path)), [_legacy_entry(v, k) for k, v in container.items()])
+            result = convert_dictionary(reg, original["slug"], Path(root) / "staged")
+            self.assertEqual(result["converted"], 3)
+            self.assertEqual(result["quality"]["mixed_headwords"], 1)
+            with sqlite3.connect(result["path"]) as db:
+                rowid, raw = db.execute("SELECT id,xml FROM entries WHERE normalized='assistir'").fetchone()
+                doc = ET.fromstring(raw.encode())
+                senses = doc.findall("{%s}sense" % NS)
+                self.assertEqual(len(senses), 3)
+                self.assertEqual(senses[0].find(".//{%s}gram" % NS).text, "TD(D")
+                self.assertEqual(senses[1].find(".//{%s}gram" % NS).text, "TI")
+                self.assertNotIn("ASSOALHAR", raw)
+                self.assertIn("moribundo", raw)
+                self.assertNotIn("TDp", raw)
+                review = json.loads(db.execute("SELECT details FROM lexical_review WHERE entry_id=?", (rowid,)).fetchone()[0])
+                self.assertIn("ASSOALHAR", review["overflow"])
+                self.assertIn("TDp", review["unassigned_regency"]["patterns"])
+                self.assertIn("ASSOALHAR", db.execute("SELECT payload FROM recovered_records WHERE entry_id=?", (rowid,)).fetchone()[0])
+                self.assertNotIn("ASSOALHAR", db.execute("SELECT body FROM search_index WHERE rowid=?", (rowid,)).fetchone()[0])

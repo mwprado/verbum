@@ -17,6 +17,7 @@ from .importers import (
     _luft_regency_entries, _luft_kind, _load_legacy_pickle,
 )
 from .taxonomy import category_for, display_name_override, language_tag
+from .luft import structure as structure_luft, vocabulary as luft_vocabulary
 
 NS = "http://www.tei-c.org/ns/1.0"
 XML = "http://www.w3.org/XML/1998/namespace"
@@ -209,6 +210,20 @@ def entry_xml(entry_id, lemma, lang, payload, resource_mime):
         for target in strings(data.get("translations")):
             node(node(parent, "cit", type="translation"), "quote", target)
 
+    def regency_group(parent, reg):
+        if not reg:
+            return
+        group = node(parent, "gramGrp")
+        if isinstance(reg, dict):
+            for key, value in reg.items():
+                for construction in strings(value):
+                    node(group, "gram", construction, type="construction", n=key)
+        else:
+            for construction in strings(reg):
+                node(group, "gram", construction, type="construction")
+        if not len(group):
+            parent.remove(group)
+
     senses = p.get("senses")
     if not isinstance(senses, list) or not any(isinstance(x, dict) for x in senses):
         senses = [p]
@@ -216,6 +231,8 @@ def entry_xml(entry_id, lemma, lang, payload, resource_mime):
         if not isinstance(sense, dict):
             continue
         se = node(entry, "sense", n=sense.get("index", i))
+        if sense is not p:
+            regency_group(se, sense.get("regency"))
         for value in strings(sense.get("definition")) + strings(sense.get("definitions")):
             node(se, "def", value)
         examples(se, sense.get("example_details"), sense.get("examples"))
@@ -227,18 +244,7 @@ def entry_xml(entry_id, lemma, lang, payload, resource_mime):
     if senses != [p]:
         relationships(entry, p)
         examples(entry, p.get("unassigned_examples"), None)
-    if p.get("regency"):
-        reg = p["regency"]
-        group = node(entry, "gramGrp")
-        if isinstance(reg, dict):
-            for key, value in reg.items():
-                for construction in strings(value):
-                    node(group, "gram", construction, type="construction", n=key)
-        else:
-            for construction in strings(reg):
-                node(group, "gram", construction, type="construction")
-        if not len(group):
-            entry.remove(group)
+    regency_group(entry, p.get("regency"))
     for value in strings(p.get("conjugation_text")):
         node(entry, "note", value, type="conjugation")
     for value in strings(p.get("legacy_tail")):
@@ -322,6 +328,8 @@ def convert_dictionary(registry, identifier, output, schema=None, source_overrid
     os.close(fd)
     temp = Path(temp_name)
     converted = unresolved = resources = expanded = 0
+    quality = {"review_required": 0, "mixed_headwords": 0, "segmented": 0,
+               "joined_hyphens": 0, "ambiguous_hyphens": 0}
     try:
         with closing(connect_read(source)) as src, closing(sqlite3.connect(temp)) as dst:
             if src.execute("PRAGMA user_version").fetchone()[0] != 2:
@@ -359,6 +367,15 @@ def convert_dictionary(registry, identifier, output, schema=None, source_overrid
                 rows = lexical_rows()
             else:
                 rows = dst.execute("SELECT id,lemma,language,payload FROM source_records ORDER BY id")
+            is_luft = recovered is not None or (
+                category_for(manifest) == "regency" and (
+                    "luft" in str(manifest.get("origin", "")).casefold()
+                    or manifest.get("source_format") == "pickle-luft-regency"))
+            if is_luft:
+                dst.execute("CREATE TABLE lexical_review(entry_id INTEGER PRIMARY KEY, details TEXT NOT NULL)")
+                vocabulary_rows = records if recovered is not None else (
+                    json.loads(raw) for (raw,) in dst.execute("SELECT payload FROM source_records"))
+                heads, intact = luft_vocabulary(vocabulary_rows)
             for rowid, lemma, lang, raw in rows:
                 payload = json.loads(raw)
                 head, p = recover_lemma(lemma, payload)
@@ -368,6 +385,18 @@ def convert_dictionary(registry, identifier, output, schema=None, source_overrid
                     continue
                 if lang in ("und", "mul") and langs[0] not in ("und", "mul"):
                     lang = langs[0]
+                if is_luft:
+                    p, issues = structure_luft(dict(p, lemma=head), heads, intact)
+                    if issues:
+                        dst.execute("INSERT INTO lexical_review VALUES (?,?)",
+                                    (rowid, json.dumps(issues, ensure_ascii=False)))
+                        quality["review_required"] += int(any(k in issues for k in
+                            ("foreign_headword", "ambiguous_hyphens", "unassigned_regency",
+                             "empty_after_segmentation", "nonsequential_sense_marker")))
+                        quality["mixed_headwords"] += int("foreign_headword" in issues)
+                        quality["segmented"] += int("segmented_senses" in issues)
+                        quality["joined_hyphens"] += issues.get("joined_hyphens", 0)
+                        quality["ambiguous_hyphens"] += issues.get("ambiguous_hyphens", 0)
                 entry, _ = entry_xml(rowid, head, lang, p, resource_mime)
                 if validator is not None:
                     body.append(entry)
@@ -394,6 +423,7 @@ def convert_dictionary(registry, identifier, output, schema=None, source_overrid
                     "manifest": json.dumps(m, ensure_ascii=False),
                     "tei_header": xml_string(header),
                     "tei_schema_sha256": schema_hash or "",
+                    "lexical_quality_report": json.dumps(quality) if is_luft else "{}",
                     "migration_report": json.dumps({"converted": converted, "unresolved": unresolved, "resources": resources,
                                                     "source_records": total, "expanded": expanded})}
             dst.executemany("INSERT OR REPLACE INTO metadata VALUES (?,?)", data.items())
@@ -405,7 +435,8 @@ def convert_dictionary(registry, identifier, output, schema=None, source_overrid
     finally:
         temp.unlink(missing_ok=True)
     return {"dictionary": manifest["slug"], "path": str(target), "converted": converted,
-            "unresolved": unresolved, "resources": resources, "expanded": expanded, "activated": False,
+            "unresolved": unresolved, "resources": resources, "expanded": expanded,
+            "quality": quality if is_luft else {}, "activated": False,
             "validation": "relaxng-per-entry" if validator is not None else "not-validated"}
 
 
