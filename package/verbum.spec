@@ -6,7 +6,7 @@
 
 Name:           verbum
 Version:        0.5.0
-Release:        75%{?dist}
+Release:        76%{?dist}
 Summary:        Multilingual dictionary and lexical service for GNOME
 
 License:        MIT AND GPL-3.0-or-later
@@ -137,6 +137,11 @@ update-mime-database mime-check
 %{_datadir}/metainfo/%{appid}.metainfo.xml
 
 %changelog
+* Sun Dec 06 2026 Moacyr Prado - 0.5.0-76
+- Register compiled VLF folders in place from Preferences and CLI.
+- Preserve external files on unregister; report conflicting identities.
+- Add experimental read-only TEI entry adapter for search, browse and media.
+
 * Sun Dec 06 2026 Moacyr Prado - 0.5.0-75
 - Segment explicit Luft senses and attach only local regency labels.
 - Detect foreign headwords conservatively; quarantine overflow in lexical_review.

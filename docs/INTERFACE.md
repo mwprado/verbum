@@ -52,3 +52,21 @@ identifica a sua fonte. O conteúdo lexical não é fundido.
 
 A interface não altera o esquema VLF, nem a semântica da busca,
 e não introduz trigramas.
+
+## Pastas de dicionários compilados
+
+Preferências → Dicionários → Pastas de dicionários permite selecionar
+diretórios locais, procurar arquivos VLF recursivamente, atualizar a
+lista ou desvincular a pasta. O registro guarda caminhos absolutos e
+não copia nem modifica os arquivos externos. Identidades conflitantes
+não são substituídas automaticamente. A atualização é explícita.
+Remover uma pasta ou um dicionário externo só desvincula o registro.
+Pastas indisponíveis permanecem cadastradas; bases ausentes são
+omitidas da busca. Atualizar a pasta pode cadastrar novamente bases
+desvinculadas individualmente.
+
+VLF 2 e VLF 3 experimental podem ser lidos em paralelo. O leitor
+TEI é um adaptador do subconjunto gerado pelo conversor atual, não
+um renderizador genérico do TEI P5. O cadastro inspeciona a estrutura,
+identidade e primeiro verbete, sem certificar validade de todo o XML.
+Não há migração automática nem substituição de bases registradas.

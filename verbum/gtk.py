@@ -922,6 +922,7 @@ class Window(Adw.ApplicationWindow):
             parts.append(syllables.strip())
         if isinstance(grammar, dict):
             parts += values(grammar.get("pos")) + values(grammar.get("notes"))
+        parts += values(e.get("pronunciations")) + values(e.get("regency_labels"))
         if parts:
             meta = label(" · ".join(parts), "dim-label")
             meta.add_css_class("verbum-grammar")
@@ -1005,6 +1006,8 @@ class Window(Adw.ApplicationWindow):
                 if definitions or examples or sense.get("example_details"):
                     rendered = True
                     number = sense.get("index", n)
+                    for construction in values(sense.get("regency_labels")):
+                        self.detail.append(label(construction, "dim-label"))
                     for position, text in enumerate(definitions):
                         line = Gtk.Box(
                             orientation=Gtk.Orientation.HORIZONTAL,
@@ -1014,6 +1017,7 @@ class Window(Adw.ApplicationWindow):
                         marker = label(str(number) if position == 0 else "", "heading")
                         marker.add_css_class("verbum-sense-number")
                         marker.set_width_chars(2)
+                        marker.set_valign(Gtk.Align.START)
                         marker.set_xalign(1)
                         marker.set_selectable(False)
                         line.append(marker)
@@ -1022,6 +1026,8 @@ class Window(Adw.ApplicationWindow):
                         line.append(definition)
                         self.detail.append(line)
                     render_examples(sense.get("example_details"), examples)
+                    for note in values(sense.get("notes")):
+                        self.detail.append(label(note, "dim-label"))
         if not rendered:
             for text in values(e.get("definition")) + values(e.get("definitions")):
                 self.detail.append(label(text))
@@ -1102,6 +1108,9 @@ class Window(Adw.ApplicationWindow):
             self.detail.append(Gtk.Separator(orientation=Gtk.Orientation.HORIZONTAL))
             self.detail.append(label("Etimologia", "heading"))
             self.detail.append(label(etymology))
+
+        for note in values(e.get("notes")):
+            self.detail.append(label(note, "dim-label"))
 
         pictures = [
             i for i, ref in enumerate(media)
@@ -1247,27 +1256,54 @@ class Window(Adw.ApplicationWindow):
         page = Adw.PreferencesPage(title="Dicionários", icon_name="view-list-symbolic")
         self.preferences_page = page
         self.preferences.add(page)
+        folders = Adw.PreferencesGroup(title="Pastas de dicionários",
+            description="Usa arquivos VLF no local original, inclusive VLF 3 experimental. Não substitui edições instaladas.")
+        page.add(folders)
+        busy = self.importing or getattr(self, "folder_busy", False)
+        add = Adw.ActionRow(title="Adicionar pasta")
+        control = button("Selecionar", lambda *_: self.choose_dictionary_folder())
+        control.set_valign(Gtk.Align.CENTER)
+        control.set_sensitive(not busy)
+        add.add_suffix(control)
+        folders.add(add)
+        for item in self.registry.folders():
+            path = item["path"]
+            row = Adw.ActionRow(title=GLib.markup_escape_text(path),
+                subtitle=str(item["registered"]) + " dicionário(s)" + ("" if item["available"] else " · Pasta indisponível"))
+            refresh = Gtk.Button(icon_name="view-refresh-symbolic", tooltip_text="Atualizar pasta", valign=Gtk.Align.CENTER, sensitive=not busy)
+            refresh.connect("clicked", lambda _, p=path: self.scan_dictionary_folder(p))
+            remove = Gtk.Button(icon_name="list-remove-symbolic", tooltip_text="Desvincular pasta (sem apagar arquivos)", valign=Gtk.Align.CENTER, sensitive=not busy)
+            remove.connect("clicked", lambda _, p=path: self.unlink_dictionary_folder(p))
+            row.add_suffix(refresh)
+            row.add_suffix(remove)
+            folders.add(row)
+        external = self.registry.external_ids()
         installed = Adw.PreferencesGroup(title="Dicionários instalados")
         page.add(installed)
         import_row = Adw.ActionRow(title="Importar dicionário")
         import_control = button("Importar", lambda *_: (self.preferences.hide(), self.show_import_dialog()))
         import_control.set_valign(Gtk.Align.CENTER)
-        import_control.set_sensitive(not self.importing)
+        import_control.set_sensitive(not busy)
         import_row.add_suffix(import_control)
         installed.add(import_row)
         self.rebuild_buttons = []
         self.remove_buttons = []
         manifests = self.registry.list()
         for m in manifests:
+            is_external = m["id"] in external
+            kind = " · Pasta externa" if is_external else ""
+            if m.get("format_version") == 3:
+                kind += " · VLF 3 experimental"
             row = Adw.ActionRow(title=GLib.markup_escape_text(m["title"]),
-                                subtitle=GLib.markup_escape_text(m["language"] + " · " + m["origin"]))
-            control = button("Reconstruir", lambda _, item=m: self.rebuild_dictionary(item))
-            control.set_valign(Gtk.Align.CENTER)
-            control.set_sensitive(not self.importing)
-            self.rebuild_buttons.append(control)
-            row.add_suffix(control)
+                                subtitle=GLib.markup_escape_text(m["language"] + " · " + m["origin"] + kind))
+            if not is_external:
+                control = button("Reconstruir", lambda _, item=m: self.rebuild_dictionary(item))
+                control.set_valign(Gtk.Align.CENTER)
+                control.set_sensitive(not busy)
+                self.rebuild_buttons.append(control)
+                row.add_suffix(control)
             remove = Gtk.Button(icon_name="user-trash-symbolic", tooltip_text="Remover dicionário",
-                                valign=Gtk.Align.CENTER, sensitive=not self.importing)
+                                valign=Gtk.Align.CENTER, sensitive=not busy)
             remove.add_css_class("flat")
             remove.connect("clicked", lambda _, item=m: self.confirm_remove(item))
             self.remove_buttons.append(remove)
@@ -1287,6 +1323,56 @@ class Window(Adw.ApplicationWindow):
             suffix.add_css_class("dim-label")
             row.add_suffix(suffix)
             group.add(row)
+
+    def choose_dictionary_folder(self):
+        if self.importing or getattr(self, "folder_busy", False):
+            return
+        self.choose_file("Selecionar pasta de dicionários VLF",
+                         Gtk.FileChooserAction.SELECT_FOLDER, self.scan_dictionary_folder)
+
+    def scan_dictionary_folder(self, path):
+        if self.importing or getattr(self, "folder_busy", False):
+            return
+        self.folder_busy = True
+        self.populate_preferences()
+        def complete(result, error):
+            self.folder_busy = False
+            self.browse_positions.clear()
+            self.refresh_dictionaries()
+            self.populate_preferences()
+            if error:
+                self.show_error_dialog("Não foi possível ler a pasta", error, transient=self.preferences or self)
+                return
+            message = f'{len(result["added"])} adicionado(s) · {len(result["already_registered"])} já cadastrado(s) · {len(result["conflicts"])} conflito(s) · {len(result["errors"])} erro(s)'
+            self.toast_overlay.add_toast(Adw.Toast.new(message))
+            details = [item["path"] + "\n" + item["error"] for item in result["errors"]]
+            details.extend(item["path"] + "\nEdição já registrada em: " + ", ".join(item["registered_paths"])
+                           for item in result["conflicts"])
+            if details:
+                self.show_error_dialog("Arquivos não vinculados", "\n\n".join(details), transient=self.preferences or self)
+        self.work(lambda: self.registry.scan_folder(path), complete)
+
+    def unlink_dictionary_folder(self, path):
+        if self.importing or getattr(self, "folder_busy", False):
+            return
+        dialog = Adw.MessageDialog(transient_for=self.preferences or self, heading="Desvincular pasta?",
+            body=path + "\n\nSomente os registros serão removidos. Os arquivos VLF permanecerão no disco.")
+        dialog.add_response("cancel", "Cancelar")
+        dialog.add_response("remove", "Desvincular")
+        dialog.set_close_response("cancel")
+        def response(_, choice):
+            if choice != "remove" or self.importing or getattr(self, "folder_busy", False):
+                return
+            try:
+                self.registry.remove_folder(path)
+            except Exception as exc:
+                self.show_error_dialog("Não foi possível desvincular", exc, transient=self.preferences or self)
+                return
+            self.browse_positions.clear()
+            self.refresh_dictionaries()
+            self.populate_preferences()
+        dialog.connect("response", response)
+        dialog.present()
 
     def confirm_remove(self, m):
         if self.importing:

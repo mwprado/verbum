@@ -5,17 +5,17 @@ import shutil
 import subprocess
 from contextlib import closing
 
-from .core import connect_read
+from .core import connect_read, entry_column, decode_entry
 from .resources import get_embedded_media
 
 
 def entry_media(registry, dictionary, entry_id):
     manifest, path = registry.dictionary(dictionary)
     with closing(connect_read(path)) as db:
-        row = db.execute("SELECT payload FROM entries WHERE id=?", (entry_id,)).fetchone()
+        row = db.execute(f"SELECT {entry_column(manifest)} FROM entries WHERE id=?", (entry_id,)).fetchone()
     if row is None:
         raise ValueError("Unknown entry ID")
-    return manifest, json.loads(row[0]).get("media", [])
+    return manifest, decode_entry(manifest, row[0]).get("media", [])
 
 
 def _longman_fallback(source, archive, name):
@@ -73,7 +73,7 @@ def get_media(registry, dictionary, entry_id, index, fullsize=False):
         return get_embedded_media(registry, dictionary, entry_id, index, fullsize)
 
     # Compatibility for VLF generations created before media embedding.
-    if manifest.get("source_format") not in ("longman", "idm-skn"):
+    if manifest.get("format_version") == 3 or manifest.get("source_format") not in ("longman", "idm-skn"):
         raise ValueError("Recurso não incorporado; reconstrua o dicionário para incorporar a mídia.")
 
     source = manifest.get("source_path")

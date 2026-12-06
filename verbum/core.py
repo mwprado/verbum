@@ -26,6 +26,10 @@ CREATE TABLE IF NOT EXISTS dictionaries (
  id TEXT PRIMARY KEY, slug TEXT UNIQUE NOT NULL, path TEXT NOT NULL,
  manifest TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS dictionary_folders(path TEXT PRIMARY KEY);
+CREATE TABLE IF NOT EXISTS external_dictionaries(
+ id TEXT PRIMARY KEY, folder TEXT NOT NULL
+);
 """
 
 def normalize(text):
@@ -91,6 +95,17 @@ def default_root():
 def connect_read(path):
     return sqlite3.connect(Path(path).resolve().as_uri() + "?mode=ro", uri=True)
 
+def entry_column(manifest):
+    return "xml" if manifest.get("format_version") == 3 else "payload"
+
+
+def decode_entry(manifest, raw):
+    if manifest.get("format_version") == 3:
+        from .tei_reader import entry_view
+        return entry_view(raw)
+    return json.loads(raw)
+
+
 class Registry:
     def __init__(self, root=None):
         self.root = Path(root or default_root()).expanduser().resolve()
@@ -101,8 +116,9 @@ class Registry:
 
     def list(self, language=None, origin=None, function=None):
         with closing(sqlite3.connect(self.path)) as db:
-            rows = db.execute("SELECT manifest FROM dictionaries ORDER BY slug").fetchall()
-        result = [json.loads(row[0]) for row in rows]
+            rows = db.execute("SELECT d.manifest,d.path,e.folder FROM dictionaries d LEFT JOIN external_dictionaries e ON e.id=d.id ORDER BY d.slug").fetchall()
+        result = [json.loads(raw) for raw, path, folder in rows
+                  if folder is None or Path(path).is_file()]
         return [m for m in result if
                 (not language or language in [m["language"], *m.get("languages", [])])
                 and (not origin or origin == m["origin"])
@@ -116,6 +132,30 @@ class Registry:
             raise ValueError("Unknown dictionary: " + identifier)
         return json.loads(row[0]), Path(row[1])
 
+    def folders(self):
+        with closing(sqlite3.connect(self.path)) as db:
+            rows = db.execute("SELECT f.path,count(e.id) FROM dictionary_folders f LEFT JOIN external_dictionaries e ON e.folder=f.path GROUP BY f.path ORDER BY f.path").fetchall()
+        return [{"path": path, "registered": count, "available": Path(path).is_dir()}
+                for path, count in rows]
+
+    def external_ids(self):
+        with closing(sqlite3.connect(self.path)) as db:
+            return {row[0] for row in db.execute("SELECT id FROM external_dictionaries")}
+
+    def scan_folder(self, folder):
+        from .folders import scan_folder
+        return scan_folder(self, folder)
+
+    def remove_folder(self, folder):
+        path = str(Path(folder).expanduser().resolve())
+        with closing(sqlite3.connect(self.path)) as db:
+            db.execute("BEGIN IMMEDIATE")
+            count = db.execute("DELETE FROM dictionaries WHERE id IN (SELECT id FROM external_dictionaries WHERE folder=?)", (path,)).rowcount
+            db.execute("DELETE FROM external_dictionaries WHERE folder=?", (path,))
+            db.execute("DELETE FROM dictionary_folders WHERE path=?", (path,))
+            db.commit()
+        return count
+
     def remove_dictionary(self, identifier):
         """Unregister the active VLF, retaining a private recovery copy."""
         with closing(sqlite3.connect(self.path)) as db:
@@ -123,6 +163,12 @@ class Registry:
             row = db.execute("SELECT id,path FROM dictionaries WHERE slug=? OR id=?", (identifier, identifier)).fetchone()
             if row is None:
                 raise ValueError("Dicionário não encontrado")
+            external = db.execute("SELECT 1 FROM external_dictionaries WHERE id=?", (row[0],)).fetchone()
+            if external:
+                db.execute("DELETE FROM external_dictionaries WHERE id=?", (row[0],))
+                db.execute("DELETE FROM dictionaries WHERE id=?", (row[0],))
+                db.commit()
+                return None
             path = Path(row[1])
             base = (self.root / "dictionaries").resolve()
             if not path.resolve().is_relative_to(base) or path.suffix != ".vlf" or path.is_symlink():
@@ -151,6 +197,8 @@ class Registry:
         previous = None
         if rebuild:
             old, previous = self.dictionary(rebuild)
+            if old["id"] in self.external_ids():
+                raise ValueError("Dicionário externo: reconstrua a fonte separadamente.")
             if old["slug"] != m["slug"]:
                 raise ValueError("A fonte selecionada não corresponde à edição instalada.")
             m["id"] = old["id"]
@@ -253,6 +301,7 @@ class Registry:
             raise ValueError("edge must be first or last")
 
         manifest, path = self.dictionary(dictionary)
+        column = entry_column(manifest)
         with closing(connect_read(path)) as db:
             row = None
 
@@ -273,7 +322,7 @@ class Registry:
                     # '#' means numbers and symbols only.  Iterate the ordered
                     # cursor without materializing the dictionary in memory.
                     sql = (
-                        "SELECT id,payload,lemma FROM entries "
+                        f"SELECT id,{column},lemma FROM entries "
                         + (
                             "ORDER BY normalized DESC,lemma DESC,id DESC"
                             if edge == "last"
@@ -301,14 +350,14 @@ class Registry:
                     )
                     params = tuple(char + "%" for char in variants)
                     row = db.execute(
-                        "SELECT id,payload FROM entries WHERE "
+                        f"SELECT id,{column} FROM entries WHERE "
                         + clauses + " " + order,
                         params,
                     ).fetchone()
 
             elif entry_id is None:
                 row = db.execute(
-                    "SELECT id,payload FROM entries "
+                    f"SELECT id,{column} FROM entries "
                     "ORDER BY normalized,lemma,id LIMIT 1"
                 ).fetchone()
 
@@ -322,7 +371,7 @@ class Registry:
                 normalized, lemma, current_id = current
                 if direction < 0:
                     row = db.execute(
-                        "SELECT id,payload FROM entries WHERE "
+                        f"SELECT id,{column} FROM entries WHERE "
                         "normalized < ? OR "
                         "(normalized = ? AND lemma < ?) OR "
                         "(normalized = ? AND lemma = ? AND id < ?) "
@@ -335,7 +384,7 @@ class Registry:
                     ).fetchone()
                 elif direction > 0:
                     row = db.execute(
-                        "SELECT id,payload FROM entries WHERE "
+                        f"SELECT id,{column} FROM entries WHERE "
                         "normalized > ? OR "
                         "(normalized = ? AND lemma > ?) OR "
                         "(normalized = ? AND lemma = ? AND id > ?) "
@@ -348,13 +397,13 @@ class Registry:
                     ).fetchone()
                 else:
                     row = db.execute(
-                        "SELECT id,payload FROM entries WHERE id=?",
+                        f"SELECT id,{column} FROM entries WHERE id=?",
                         (entry_id,),
                     ).fetchone()
 
         if row is None:
             return None
-        payload = json.loads(row[1])
+        payload = decode_entry(manifest, row[1])
         return {
             "dictionary": manifest["slug"],
             "entry_id": row[0],
@@ -371,8 +420,9 @@ class Registry:
         ):
             raise ValueError("before and after must be 0..200")
         manifest, path = self.dictionary(dictionary)
+        column = entry_column(manifest)
         with closing(connect_read(path)) as db:
-            fields = "SELECT normalized,lemma,id,payload FROM entries "
+            fields = f"SELECT normalized,lemma,id,{column} FROM entries "
             if entry_id is None:
                 anchor = db.execute(fields + "ORDER BY normalized,lemma,id LIMIT 1").fetchone()
             else:
@@ -389,7 +439,7 @@ class Registry:
         rows = list(reversed(left[:before])) + [anchor] + right[:after]
         return {"hits": [
             {"dictionary": manifest["slug"], "entry_id": row[2],
-             "entry": json.loads(row[3]), "index": lexical_index(row[1]), "match": "browse"}
+             "entry": decode_entry(manifest, row[3]), "index": lexical_index(row[1]), "match": "browse"}
             for row in rows
         ], "entry_id": anchor[2], "has_before": len(left) > before,
            "has_after": len(right) > after}
@@ -407,6 +457,7 @@ class Registry:
             raise ValueError("page_size must be 1..500")
 
         manifest, path = self.dictionary(dictionary)
+        column = entry_column(manifest)
         with closing(connect_read(path)) as db:
             total = db.execute("SELECT COUNT(*) FROM entries").fetchone()[0]
             pages = max(1, (total + page_size - 1) // page_size)
@@ -430,7 +481,7 @@ class Registry:
                 page = min(page, pages - 1)
 
             rows = db.execute(
-                "SELECT id,payload FROM entries "
+                f"SELECT id,{column} FROM entries "
                 "ORDER BY normalized,lemma,id LIMIT ? OFFSET ?",
                 (page_size, page * page_size),
             ).fetchall()
@@ -439,7 +490,7 @@ class Registry:
             {
                 "dictionary": manifest["slug"],
                 "entry_id": row[0],
-                "entry": json.loads(row[1]),
+                "entry": decode_entry(manifest, row[1]),
                 "match": "browse",
             }
             for row in rows
@@ -473,14 +524,15 @@ class Registry:
             return ranked_search(self, query, selected, paths, limit)
         result = []
         for m in selected:
+            column = entry_column(m)
             with closing(connect_read(paths[m["id"]])) as db:
                 if mode == "fulltext":
                     expression = '"' + query.replace('"', '""') + '"'
-                    rows = db.execute("SELECT e.id,e.payload FROM search_index s JOIN entries e ON e.id=s.rowid WHERE search_index MATCH ? LIMIT ?", (expression, limit)).fetchall()
+                    rows = db.execute(f"SELECT e.id,e.{column} FROM search_index s JOIN entries e ON e.id=s.rowid WHERE search_index MATCH ? LIMIT ?", (expression, limit)).fetchall()
                 elif mode == "exact":
-                    rows = db.execute("SELECT id,payload FROM entries WHERE normalized=? ORDER BY id LIMIT ?", (key, limit)).fetchall()
+                    rows = db.execute(f"SELECT id,{column} FROM entries WHERE normalized=? ORDER BY id LIMIT ?", (key, limit)).fetchall()
                 else:
                     escaped = key.replace("!", "!!").replace("%", "!%").replace("_", "!_")
-                    rows = db.execute("SELECT id,payload FROM entries WHERE normalized LIKE ? ESCAPE '!' ORDER BY normalized,id LIMIT ?", (escaped+"%", limit)).fetchall()
-                result.extend({"dictionary": m["slug"], "entry_id": row[0], "entry": json.loads(row[1])} for row in rows)
+                    rows = db.execute(f"SELECT id,{column} FROM entries WHERE normalized LIKE ? ESCAPE '!' ORDER BY normalized,id LIMIT ?", (escaped+"%", limit)).fetchall()
+                result.extend({"dictionary": m["slug"], "entry_id": row[0], "entry": decode_entry(m, row[1])} for row in rows)
         return result[:limit]

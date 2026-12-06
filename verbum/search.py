@@ -99,7 +99,7 @@ def _query_terms(key):
     return list(dict.fromkeys(part for part in key.split() if part))
 
 
-def _lexical_rows(db, key, terms, limit):
+def _lexical_rows(db, key, terms, limit, column="payload"):
     """Return the best lexical candidates from one dictionary.
 
     SQLite computes the relevance dimensions so substring searches do not
@@ -109,7 +109,7 @@ def _lexical_rows(db, key, terms, limit):
     where = " OR ".join("instr(normalized, ?) > 0" for _ in terms)
 
     sql = f"""
-        SELECT id, payload, normalized,
+        SELECT id, {column}, normalized,
                CASE WHEN normalized = ? THEN 1 ELSE 0 END AS exact_score,
                CASE WHEN instr(normalized, ?) > 0 THEN 1 ELSE 0 END AS phrase_score,
                ({term_score}) AS term_score
@@ -156,7 +156,7 @@ def ranked_search(registry, query, selected, paths, limit):
     import json
     from pathlib import Path
 
-    from .core import connect_read, normalize
+    from .core import connect_read, normalize, entry_column, decode_entry
 
     key = normalize(query)
     terms = _query_terms(key)
@@ -174,7 +174,7 @@ def ranked_search(registry, query, selected, paths, limit):
                 {
                     "dictionary": manifest["slug"],
                     "entry_id": entry_id,
-                    "entry": json.loads(payload),
+                    "entry": decode_entry(manifest, payload),
                     "match": match,
                 },
             )
@@ -189,7 +189,7 @@ def ranked_search(registry, query, selected, paths, limit):
                 db,
                 key,
                 terms,
-                limit,
+                limit, entry_column(manifest),
             ):
                 if exact:
                     match = "exact"
@@ -228,7 +228,7 @@ def ranked_search(registry, query, selected, paths, limit):
         with closing(connect_read(path)) as db:
             for edit_distance, word in similar(path, key, limit=remaining):
                 rows = db.execute(
-                    "SELECT id,payload FROM entries "
+                    f"SELECT id,{entry_column(manifest)} FROM entries "
                     "WHERE normalized=? ORDER BY id LIMIT ?",
                     (word, remaining),
                 )

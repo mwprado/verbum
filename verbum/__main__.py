@@ -31,6 +31,10 @@ def main(argv=None):
             p.add_argument("query")
             p.add_argument("--mode", choices=["smart", "prefix", "exact", "fulltext"], default="smart")
             p.add_argument("--limit", type=int, default=50)
+    for name in ("add-folder", "refresh-folder", "remove-folder"):
+        folder = sub.add_parser(name)
+        folder.add_argument("directory")
+    sub.add_parser("folders", help="List registered compiled VLF folders")
     tei = sub.add_parser("convert-tei", help="Stage VLF 3 TEI P5 conversions without activating them")
     tei.add_argument("--output", required=True, type=Path)
     tei.add_argument("--dictionary", help="Convert one dictionary by slug or UUID; default: all installed")
@@ -65,6 +69,14 @@ def main(argv=None):
                 with Path(args.manifest).open("rb") as f:
                     metadata = tomllib.load(f)
             result = import_dictionary(registry, metadata, args.source, args.format, rebuild=args.rebuild)
+        elif args.command in ("add-folder", "refresh-folder"):
+            result = registry.scan_folder(args.directory)
+            print(json.dumps(result, ensure_ascii=False, indent=2))
+            return int(bool(result["errors"]))
+        elif args.command == "remove-folder":
+            result = {"unregistered": registry.remove_folder(args.directory)}
+        elif args.command == "folders":
+            result = registry.folders()
         elif args.command == "convert-tei":
             from .tei import convert_collection
             result = convert_collection(registry, args.output, args.schema, args.dictionary, args.source)

@@ -2,7 +2,7 @@
 import hashlib
 import json
 from contextlib import closing
-from .core import check_cancel, connect_read
+from .core import check_cancel, connect_read, entry_column, decode_entry
 
 MAX_RESOURCE_SIZE = 64 * 1024 * 1024
 
@@ -150,12 +150,12 @@ def embed_resources(db, payload, loader, cache, cancel=None):
 
 
 def get_embedded_media(registry, dictionary, entry_id, index, fullsize=False):
-    _, path = registry.dictionary(dictionary)
+    manifest, path = registry.dictionary(dictionary)
     with closing(connect_read(path)) as db:
-        row = db.execute("SELECT payload FROM entries WHERE id=?", (entry_id,)).fetchone()
+        row = db.execute(f"SELECT {entry_column(manifest)} FROM entries WHERE id=?", (entry_id,)).fetchone()
         if row is None:
             raise ValueError("Unknown entry ID")
-        refs = json.loads(row[0]).get("media", [])
+        refs = decode_entry(manifest, row[0]).get("media", [])
         if not isinstance(index, int) or not 0 <= index < len(refs):
             raise ValueError("Unknown media index")
         ref = refs[index]
