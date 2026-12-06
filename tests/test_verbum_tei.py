@@ -51,3 +51,36 @@ class TEIStagingTests(unittest.TestCase):
                 self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], 2)
                 self.assertEqual(db.execute("SELECT count(*) FROM entries").fetchone()[0], 5)
             self.assertIn("error", convert_collection(reg, output)[0])
+
+    def test_expand_misimported_luft_container(self):
+        import gzip
+        import pickle
+        from verbum.importers import _legacy_entry
+        with tempfile.TemporaryDirectory() as root:
+            reg = Registry(root)
+            path = Path(root) / "dicionario-reg-ver-luft.pklz"
+            container = {"metadados": {"titulo": "Regência verbal", "tipo": "regência verbal"},
+                "entradas": [{"lema": "abafar", "linhas_ocr": ["ABAFAR", "a: exemplo"]},
+                             {"lema": "assistir", "texto_ocr": "V. a: assistir ao espetáculo.",
+                              "regencias_declaradas_ocr": ["a"]}],
+                "indice": {"abafar": [1], "assistir": [2]}, "estatisticas": {"entradas": 2}}
+            path.write_bytes(gzip.compress(pickle.dumps(container)))
+            original = reg.import_entries(dict(title="dicionario reg ver luft",
+                origin="legacy-luft-ver", language="und", function="general", license="CC0",
+                source_path=str(path)), [_legacy_entry(v, k) for k, v in container.items()])
+            output = Path(root) / "staged"
+            result = convert_dictionary(reg, original["slug"], output)
+            self.assertEqual(result["expanded"], 2)
+            self.assertEqual(result["converted"], 2)
+            with sqlite3.connect(result["path"]) as db:
+                self.assertEqual(db.execute("SELECT count(*) FROM source_records").fetchone()[0], 4)
+                self.assertEqual(db.execute("SELECT count(*) FROM recovered_records").fetchone()[0], 2)
+                self.assertEqual({r[0] for r in db.execute("SELECT lemma FROM entries")}, {"abafar", "assistir"})
+                raw = db.execute("SELECT xml FROM entries WHERE lemma='assistir'").fetchone()[0]
+                self.assertIn("assistir ao espetáculo", raw)
+                self.assertIn('type="construction"', raw)
+            self.assertEqual(reg.dictionary(original["slug"])[1], Path(original["path"]))
+            path.unlink()
+            failed = convert_collection(reg, Path(root) / "missing")
+            self.assertIn("PKLZ original", failed[0]["error"])
+            self.assertEqual(list((Path(root) / "missing").glob("*.vlf")), [])

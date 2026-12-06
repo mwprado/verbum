@@ -62,6 +62,21 @@ class ImportFormatTests(unittest.TestCase):
         self.assertEqual(verbal["function"], "regency")
         self.assertIn("Nominal", nominal["title"])
         self.assertIn("Verbal", verbal["title"])
+        self.assertEqual(nominal["edition"], "nominal")
+        self.assertEqual(verbal["edition"], "verbal")
+
+    def test_luft_structural_detection_with_source_hint(self):
+        container = {"metadados": {"formato": "ocr"}, "entradas": {
+            "1": {"lema": "abafar", "linhas_ocr": ["ABAFAR", "a: exemplo"]}},
+            "indice": {}, "estatisticas": {}}
+        self.assertFalse(_is_luft_regency_container(container))
+        self.assertTrue(_is_luft_regency_container(container, "dicionario-reg-ver-luft.pklz"))
+        entry = list(_luft_regency_entries(container, strict=True))[0]
+        self.assertEqual(entry["lemma"], "abafar")
+        self.assertIn("a: exemplo", entry["definition"])
+        container["entradas"]["2"] = {"texto_ocr": "sem lema"}
+        with self.assertRaisesRegex(ValueError, "sem lema"):
+            list(_luft_regency_entries(container, strict=True))
 
 
 if __name__ == "__main__":

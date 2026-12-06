@@ -6,7 +6,7 @@
 
 Name:           verbum
 Version:        0.5.0
-Release:        72%{?dist}
+Release:        73%{?dist}
 Summary:        Multilingual dictionary and lexical service for GNOME
 
 License:        MIT AND GPL-3.0-or-later
@@ -137,6 +137,13 @@ update-mime-database mime-check
 %{_datadir}/metainfo/%{appid}.metainfo.xml
 
 %changelog
+* Sun Dec 06 2026 Moacyr Prado - 0.5.0-73
+- Recover misimported four-record Luft containers during TEI conversion
+- Preserve original source rows and recovered OCR record provenance
+- Refuse flattened containers without recoverable structured source
+- Distinguish nominal and verbal editions on new imports
+- Allow original PKLZ override for a single dictionary
+
 * Sun Dec 06 2026 Moacyr Prado - 0.5.0-72
 - Stage VLF 2 to TEI P5 conversions using convert-tei
 - Preserve all source records and embedded media; recover explicit legacy headword markers

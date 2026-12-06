@@ -12,7 +12,10 @@ from lxml import etree as ET
 
 from .bgl import plain_text
 from .core import connect_read, normalize
-from .importers import _structure_legacy_definition
+from .importers import (
+    _structure_legacy_definition, _is_luft_regency_container,
+    _luft_regency_entries, _luft_kind, _load_legacy_pickle,
+)
 from .taxonomy import category_for, display_name_override, language_tag
 
 NS = "http://www.tei-c.org/ns/1.0"
@@ -253,7 +256,47 @@ def entry_xml(entry_id, lemma, lang, payload, resource_mime):
     return entry, referenced
 
 
-def convert_dictionary(registry, identifier, output, schema=None):
+_LUFT_KEYS = {"metadados", "entradas", "indice", "estatisticas"}
+
+
+def _recover_luft(db, manifest, source_override=None):
+    # Limit the inspection to five rows, even for very large dictionaries.
+    rows = db.execute("SELECT id,lemma FROM source_records LIMIT 5").fetchall()
+    if len(rows) != 4 or {row[1] for row in rows} != _LUFT_KEYS:
+        return None
+    if category_for(manifest) != "regency":
+        raise ValueError("Contêiner importado como quatro verbetes; fonte não reconhecida")
+    source = source_override or manifest.get("source_path")
+    expected = _luft_kind(manifest.get("title")) or _luft_kind(manifest.get("slug"))
+    if source and Path(source).expanduser().is_file():
+        container = _load_legacy_pickle(source)
+        if not _is_luft_regency_container(container, Path(source).name):
+            raise ValueError("PKLZ não contém um contêiner Luft reconhecido")
+        actual = _luft_kind(container.get("metadados")) or _luft_kind(Path(source).name)
+        if expected and actual != expected:
+            raise ValueError("Não foi possível confirmar a edição Luft " + expected)
+    else:
+        if source_override:
+            raise ValueError("Arquivo original não encontrado: " + str(source_override))
+        container = {}
+        for lemma, raw in db.execute("SELECT lemma,payload FROM source_records"):
+            payload = json.loads(raw)
+            container[lemma] = {k: v for k, v in payload.items() if k not in
+                ("lemma", "language", "definition", "raw_definition", "senses",
+                 "grammar", "legacy_tail", "legacy_entries", "homograph", "source_lemma")}
+        records = container["entradas"]
+        if not records or not all(isinstance(v, dict) for v in records.values()):
+            raise ValueError("Luft: entradas achatadas no VLF legado; use --source com o PKLZ original")
+        if not _is_luft_regency_container(container, manifest["title"]):
+            raise ValueError("Contêiner Luft não recuperável")
+    entries = list(_luft_regency_entries(container, strict=True))
+    if not entries or len(entries) != len(container["entradas"]):
+        raise ValueError("Luft: quantidade de entradas recuperadas diverge da fonte")
+    parent_id = next(row[0] for row in rows if row[1] == "entradas")
+    return entries, parent_id
+
+
+def convert_dictionary(registry, identifier, output, schema=None, source_override=None):
     """Create a separate staged VLF 3. Never change the active registry."""
     manifest, source = registry.dictionary(identifier)
     output = Path(output).expanduser().resolve()
@@ -271,7 +314,7 @@ def convert_dictionary(registry, identifier, output, schema=None):
     fd, temp_name = tempfile.mkstemp(dir=output, suffix=".tmp")
     os.close(fd)
     temp = Path(temp_name)
-    converted = unresolved = resources = 0
+    converted = unresolved = resources = expanded = 0
     try:
         with closing(connect_read(source)) as src, closing(sqlite3.connect(temp)) as dst:
             if src.execute("PRAGMA user_version").fetchone()[0] != 2:
@@ -291,9 +334,25 @@ def convert_dictionary(registry, identifier, output, schema=None):
                 resources += 1
             doc, header, body = tei_document(manifest)
             langs = language_tag(manifest)[1:-1].split("-")
-            for rowid, lemma, lang, raw in dst.execute(
-                "SELECT id,lemma,language,payload FROM source_records ORDER BY id"
-            ):
+            recovered = _recover_luft(dst, manifest, source_override)
+            if source_override and recovered is None:
+                raise ValueError("--source destina-se à recuperação de contêineres Luft")
+            if recovered is not None:
+                records, parent_id = recovered
+                dst.execute("CREATE TABLE recovered_records(entry_id INTEGER PRIMARY KEY, source_record_id INTEGER NOT NULL, payload TEXT NOT NULL)")
+                first = dst.execute("SELECT max(id) FROM source_records").fetchone()[0] + 1
+                dst.execute("UPDATE source_records SET status='container-expanded'")
+                expanded = len(records)
+                def lexical_rows():
+                    for offset, record in enumerate(records):
+                        rowid = first + offset
+                        raw = json.dumps(record, ensure_ascii=False)
+                        dst.execute("INSERT INTO recovered_records VALUES (?,?,?)", (rowid, parent_id, raw))
+                        yield rowid, record["lemma"], "pt-br", raw
+                rows = lexical_rows()
+            else:
+                rows = dst.execute("SELECT id,lemma,language,payload FROM source_records ORDER BY id")
+            for rowid, lemma, lang, raw in rows:
                 payload = json.loads(raw)
                 head, p = recover_lemma(lemma, payload)
                 if not head:
@@ -314,8 +373,10 @@ def convert_dictionary(registry, identifier, output, schema=None):
                 dst.execute("UPDATE source_records SET status='converted' WHERE id=?", (rowid,))
                 converted += 1
             total = dst.execute("SELECT count(*) FROM source_records").fetchone()[0]
-            if converted + unresolved != total:
+            if converted + unresolved != (expanded if recovered is not None else total):
                 raise ValueError("Source record count mismatch")
+            if recovered is not None and unresolved:
+                raise ValueError("Luft: entradas recuperadas não resolvidas")
             if converted != dst.execute("SELECT count(*) FROM entries").fetchone()[0]:
                 raise ValueError("Entry count mismatch")
             m = dict(manifest, format_version=3, tei_version=TEI_VERSION,
@@ -326,7 +387,8 @@ def convert_dictionary(registry, identifier, output, schema=None):
                     "manifest": json.dumps(m, ensure_ascii=False),
                     "tei_header": xml_string(header),
                     "tei_schema_sha256": schema_hash or "",
-                    "migration_report": json.dumps({"converted": converted, "unresolved": unresolved, "resources": resources})}
+                    "migration_report": json.dumps({"converted": converted, "unresolved": unresolved, "resources": resources,
+                                                    "source_records": total, "expanded": expanded})}
             dst.executemany("INSERT OR REPLACE INTO metadata VALUES (?,?)", data.items())
             dst.execute("PRAGMA user_version=3")
             dst.commit()
@@ -336,17 +398,19 @@ def convert_dictionary(registry, identifier, output, schema=None):
     finally:
         temp.unlink(missing_ok=True)
     return {"dictionary": manifest["slug"], "path": str(target), "converted": converted,
-            "unresolved": unresolved, "resources": resources, "activated": False,
+            "unresolved": unresolved, "resources": resources, "expanded": expanded, "activated": False,
             "validation": "relaxng-per-entry" if validator is not None else "not-validated"}
 
 
-def convert_collection(registry, output, schema=None, dictionary=None):
+def convert_collection(registry, output, schema=None, dictionary=None, source_override=None):
     """Keep independent results so one malformed dictionary cannot erase the others."""
+    if source_override and not dictionary:
+        raise ValueError("--source requer --dictionary")
     identifiers = [dictionary] if dictionary else [m["slug"] for m in registry.list()]
     results = []
     for ident in identifiers:
         try:
-            results.append(convert_dictionary(registry, ident, output, schema))
+            results.append(convert_dictionary(registry, ident, output, schema, source_override))
         except (ValueError, OSError, sqlite3.Error, ET.LxmlError) as exc:
             results.append({"dictionary": ident, "error": str(exc), "activated": False})
     return results

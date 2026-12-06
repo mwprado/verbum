@@ -679,7 +679,15 @@ def _looks_like_legacy_entry(value):
     return False
 
 
-def _is_luft_regency_container(value):
+def _luft_kind(value):
+    normalized = unicodedata.normalize("NFKD", str(value)).encode("ascii", "ignore").decode().casefold()
+    tokens = set(re.findall(r"[a-z]+", normalized))
+    nominal = bool(tokens & {"nom", "nominal"})
+    verbal = bool(tokens & {"ver", "verbal"})
+    return "nominal" if nominal and not verbal else "verbal" if verbal and not nominal else None
+
+
+def _is_luft_regency_container(value, source=None):
     """Recognize the structured OCR containers used by the Luft dictionaries."""
     if not isinstance(value, dict):
         return False
@@ -689,12 +697,13 @@ def _is_luft_regency_container(value):
     entries = value.get("entradas")
     if not isinstance(metadata, dict) or not isinstance(entries, (list, tuple, dict)):
         return False
-    kind = str(metadata.get("tipo") or metadata.get("type") or "").casefold()
-    title = str(metadata.get("titulo") or metadata.get("title") or "").casefold()
-    return "regencia" in kind or "regência" in title or "luft" in title
+    description = unicodedata.normalize("NFKD", str(metadata)).encode("ascii", "ignore").decode().casefold()
+    hint = str(source or "").casefold()
+    return ("regencia" in description or "luft" in description
+            or ("luft" in hint and ("reg" in hint or _luft_kind(hint))))
 
 
-def _luft_regency_entries(value):
+def _luft_regency_entries(value, *, strict=False):
     """Convert Luft OCR records into lexical VLF entries.
 
     OCR/page-layout bookkeeping is deliberately not promoted to display fields.
@@ -702,16 +711,19 @@ def _luft_regency_entries(value):
     """
     records = value.get("entradas")
     if isinstance(records, dict):
-        iterable = records.values()
+        iterable = records.items()
     else:
-        iterable = records
+        iterable = enumerate(records)
 
-    for record in iterable:
+    for key, record in iterable:
         if not isinstance(record, dict):
+            if strict:
+                raise ValueError("Luft: registro não estruturado: " + str(key))
             continue
 
         lemma = (
-            record.get("lema")
+            record.get("lema_original")
+            or record.get("lema")
             or record.get("lemma")
             or record.get("verbete")
             or record.get("palavra")
@@ -723,7 +735,12 @@ def _luft_regency_entries(value):
         if isinstance(lemma, bytes):
             lemma = lemma.decode("utf-8", errors="replace")
         if not isinstance(lemma, str) or not lemma.strip():
-            continue
+            if isinstance(records, dict) and isinstance(key, str) and key.isalpha():
+                lemma = key
+            elif strict:
+                raise ValueError("Luft: registro sem lema: " + str(key))
+            else:
+                continue
 
         text = (
             record.get("texto_ocr")
@@ -748,7 +765,10 @@ def _luft_regency_entries(value):
             else:
                 text = ""
 
-        entry = {"lemma": lemma.strip()}
+        entry = {"lemma": lemma.strip(), "source": {
+            "format": "pickle-luft-regency", "record_key": str(key),
+            "record": _json_safe_legacy(record),
+        }}
         if text:
             entry["definition"] = text
             entry["raw_definition"] = text
@@ -783,6 +803,8 @@ def _luft_regency_entries(value):
         if initial:
             entry["regency_heading"] = str(initial).strip()
 
+        if strict and not text and not regency:
+            raise ValueError("Luft: registro sem conteúdo lexical: " + lemma)
         yield entry
 
 
@@ -957,9 +979,11 @@ def pickle_entries(source):
     if _is_rocha_pombo_container(value):
         yield from _rocha_pombo_entries(value)
         return
-    if _is_luft_regency_container(value):
-        yield from _luft_regency_entries(value)
+    if _is_luft_regency_container(value, Path(source).name):
+        yield from _luft_regency_entries(value, strict=True)
         return
+    if isinstance(value, dict) and {"metadados", "entradas", "indice", "estatisticas"}.issubset(value):
+        raise ValueError("Contêiner estruturado não reconhecido; não importar como verbetes.")
     if isinstance(value, dict) and "entries" in value and isinstance(value["entries"], (list, tuple, dict)):
         value = value["entries"]
     if isinstance(value, dict):
@@ -1042,8 +1066,8 @@ def _pickle_metadata(source):
             "capabilities": ["synonyms", "definitions"],
         }
 
-    if "luft" in lowered and ("reg" in lowered or "regencia" in lowered):
-        nominal = "nom" in lowered or "nominal" in lowered
+    if "luft" in lowered and _luft_kind(lowered):
+        nominal = _luft_kind(lowered) == "nominal"
         title = (
             "Dicionário Prático de Regência Nominal"
             if nominal else "Dicionário Prático de Regência Verbal"
@@ -1055,6 +1079,7 @@ def _pickle_metadata(source):
             "language": "pt-br",
             "origin": "luft",
             "function": "regency",
+            "edition": "nominal" if nominal else "verbal",
             "license": "unverified",
             "license_type": "unspecified",
             "access": "local",

@@ -59,3 +59,23 @@ lossless semantic mapping; all original source rows remain available.
 
 Official guidelines: https://tei-c.org/guidelines/p5/
 Pinned version: https://tei-c.org/Vault/P5/4.12.0/doc/tei-p5-doc/en/html/
+
+## Repairing previously misimported Luft containers
+
+A VLF 2 with exactly the four keys metadados, entradas, indice and
+estatisticas is a container, not four lexical entries. For a recognized
+regency dictionary, expand the original PKLZ from its stored source_path.
+If only a structured dictionary of records survives in the legacy VLF,
+recover those records. A flattened list is not parsed heuristically;
+supply the original PKLZ explicitly:
+
+    verbum convert-tei --dictionary SLUG --source /path/to/luft.pklz --output "$HOME/verbum-vlf3-repaired"
+
+Use a fresh output directory, never overwrite earlier staging files.
+The original four source records remain in source_records with status
+container-expanded. recovered_records preserves each recovered lexical
+record and its parent source record. Expanded counts refer to lexical
+records, not container rows. Missing lemmas or lexical content fail the
+conversion rather than silently dropping entries. New Luft imports
+distinguish nominal and verbal editions. Existing VLF 2 identities
+remain untouched.
