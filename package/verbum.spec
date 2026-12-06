@@ -6,7 +6,7 @@
 
 Name:           verbum
 Version:        0.5.0
-Release:        64%{?dist}
+Release:        65%{?dist}
 Summary:        Multilingual dictionary and lexical service for GNOME
 
 License:        MIT AND GPL-3.0-or-later
@@ -118,7 +118,7 @@ update-mime-database mime-check
 
 %files
 %license LICENSE LICENSES/GPL-3.0-or-later.txt
-%doc docs/VERBUM.md docs/VLF.md
+%doc docs/VERBUM.md docs/VLF.md docs/INTERFACE.md
 %{_bindir}/verbum
 %{_bindir}/verbum-ldoce5-export
 %{_bindir}/verbum-ldoce5-media
@@ -131,6 +131,16 @@ update-mime-database mime-check
 %{_datadir}/metainfo/%{appid}.metainfo.xml
 
 %changelog
+* Sun Dec 06 2026 Moacyr Prado - 0.5.0-65
+- Redesign GTK reader with book and search modes
+- Add permanent search field and current/all dictionaries scope selector
+- Preserve alphabet navigation and per-dictionary reading position during the session
+- Add previous/next entry navigation in both modes
+- Display the official Verbum icon and lexical source information
+- Load bounded ordered windows from VLF without a schema migration
+- Include structured Luft import fixes and updated search and GTK tests
+- Document the interface in docs/INTERFACE.md
+
 * Mon Nov 16 2026 Moacyr Prado - 0.5.0-64
 - Keep the active alphabet index letter visible after selection
 - Replace the suggested-action state with a dedicated compact index highlight
