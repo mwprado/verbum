@@ -13,8 +13,8 @@ class GtkTests(unittest.TestCase):
             app.registry.import_entries(dict(title="Demo", language="en", origin="demo",
                 function="general", license="CC0"), [{"lemma":"sample","definition":"Synthetic entry"}])
             win = Window(app, app.registry)
-            self.assertIsNotNone(win.dictionary.get_row_at_index(1))
-            self.assertIsNone(win.dictionary.get_row_at_index(2))
+            self.assertIsNotNone(win.dictionary.get_row_at_index(0))
+            self.assertIsNone(win.dictionary.get_row_at_index(1))
             self.assertEqual(win.language.get_model().get_n_items(), 2)
             hit = app.registry.search("sample", dictionary="en-demo-general")[0]
             row = Gtk.ListBoxRow()
@@ -23,12 +23,14 @@ class GtkTests(unittest.TestCase):
             self.assertEqual(win.detail.get_first_child().get_first_child().get_text(), "sample")
             row.hit = dict(hit, entry={"lemma":"sample","definitions":["Synthetic entry"],"examples":["sample phrase"]})
             win.select_result(win.results, row)
-            self.assertEqual(win.detail.get_first_child().get_text(), "sample")
+            self.assertEqual(win.detail.get_first_child().get_first_child().get_text(), "sample")
             win.show_preferences()
             self.assertEqual(win.preferences_page.get_title(), "Dicionários")
             self.assertIs(win.filters.get_first_child(), win.language)
             self.assertIs(win.language.get_next_sibling(), win.kind)
-            self.assertIs(win.header.get_title_widget(), win.search)
+            self.assertIs(win.header.get_title_widget(), win.content_title)
+            self.assertIs(win.search.get_parent(), win.search_bar)
+            self.assertEqual(win.app_icon.get_pixel_size(), 32)
             self.assertIs(win.pane.get_start_child(), win.sidebar)
             self.assertEqual(len(win.remove_buttons), 1)
             win.preferences.hide()
@@ -60,3 +62,48 @@ class GtkTests(unittest.TestCase):
             win.importing = False
             win.on_close()
             win.destroy()
+
+    def test_book_and_search_modes(self):
+        from verbum.gtk import Application, Window
+        with tempfile.TemporaryDirectory() as root:
+            app = Application(root)
+            self.assertTrue(app.register(None))
+            for origin, entries in (
+                ("alpha", [{"lemma":"abacate"}, {"lemma":"casa"}, {"lemma":"casar"}]),
+                ("beta", [{"lemma":"casa"}, {"lemma":"casamento"}]),
+            ):
+                app.registry.import_entries(dict(title=origin, language="pt-br", origin=origin,
+                    function="general", license="CC0"), entries)
+            win = Window(app, app.registry)
+            try:
+                win.work = lambda fn, done: done(fn(), None)
+                win.run_search_now()
+                self.assertTrue(win.browse_controls.get_visible())
+                self.assertFalse(win.scope.get_visible())
+                self.assertEqual(win.results.get_selected_row().hit["entry"]["lemma"], "abacate")
+                win.navigate_word(1)
+                self.assertEqual(win.results.get_selected_row().hit["entry"]["lemma"], "casa")
+                win.jump_browse("C")
+                self.assertIn("alphabet-index-current", win.alphabet_buttons["C"].get_css_classes())
+                win.search.set_text("casar")
+                win.run_search_now()
+                self.assertFalse(win.browse_controls.get_visible())
+                self.assertTrue(win.scope.get_visible())
+                self.assertEqual(win.results.get_selected_row().hit["entry"]["lemma"], "casar")
+                win.search.set_text("casa")
+                win.scope_all.set_active(True)
+                win.run_search_now()
+                self.assertEqual(win.search.get_text(), "casa")
+                sources = set()
+                row = win.results.get_first_child()
+                while row is not None:
+                    sources.add(row.hit["dictionary"])
+                    row = row.get_next_sibling()
+                self.assertEqual(len(sources), 2)
+                win.search.set_text("")
+                win.run_search_now()
+                self.assertTrue(win.browse_controls.get_visible())
+                self.assertEqual(win.results.get_selected_row().hit["entry"]["lemma"], "casa")
+            finally:
+                win.on_close()
+                win.destroy()

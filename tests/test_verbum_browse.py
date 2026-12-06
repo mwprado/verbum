@@ -93,6 +93,33 @@ class DictionaryBrowseTests(unittest.TestCase):
         )
 
 
+    def test_browse_window_preserves_order_and_edges(self):
+        slug = self.imported["slug"]
+        anchor = self.registry.browse_entry(slug, letter="C")
+        window = self.registry.browse_window(slug, anchor["entry_id"], before=1, after=1)
+        self.assertEqual([h["entry"]["lemma"] for h in window["hits"]], ["bola", "casa", "dado"])
+        self.assertTrue(window["has_before"])
+        self.assertTrue(window["has_after"])
+        self.assertEqual(window["entry_id"], anchor["entry_id"])
+        first = self.registry.browse_window(slug, before=1, after=10)
+        self.assertFalse(first["has_before"])
+        self.assertFalse(first["has_after"])
+        self.assertEqual(len(first["hits"]), 5)
+
+    def test_browse_window_keeps_homographs(self):
+        slug = self.registry.import_entries(
+            {"title":"Homógrafos", "language":"pt-br", "origin":"homografos",
+             "function":"general", "license":"CC0"},
+            [{"lemma":"casa", "definition":"1"}, {"lemma":"casa", "definition":"2"},
+             {"lemma":"casar", "definition":"3"}]
+        )["slug"]
+        first = self.registry.browse_entry(slug)
+        second = self.registry.browse_entry(slug, first["entry_id"], direction=1)
+        window = self.registry.browse_window(slug, second["entry_id"], before=1, after=1)
+        self.assertEqual([h["entry_id"] for h in window["hits"][:2]],
+                         [first["entry_id"], second["entry_id"]])
+        self.assertEqual(window["entry_id"], second["entry_id"])
+
     def test_browse_entry_starts_at_first_word(self):
         hit = self.registry.browse_entry(self.imported["slug"])
         self.assertEqual(hit["entry"]["lemma"], "abacate")

@@ -75,7 +75,7 @@ def dictionary_identity(manifest):
 
 class Window(Adw.ApplicationWindow):
     def __init__(self, app, registry):
-        super().__init__(application=app, title="Verbum", default_width=1024, default_height=720)
+        super().__init__(application=app, title="Verbum", default_width=1120, default_height=760)
         self.registry = registry
 
         # The # + A..Z strip must behave like narrow physical-dictionary tabs,
@@ -91,10 +91,19 @@ class Window(Adw.ApplicationWindow):
                 border-radius: 2px;
             }
             .alphabet-index-current {
-                color: @accent_color;
-                background-color: alpha(@accent_color, 0.14);
+                color: @accent_fg_color;
+                background-color: @accent_bg_color;
                 font-weight: 700;
             }
+            .verbum-reading { border: 1px solid alpha(currentColor, 0.13); border-radius: 12px; }
+            .verbum-grammar, .verbum-example { font-style: italic; }
+            .verbum-sense-number { color: @accent_color; font-weight: 700; }
+            .dictionary-icon-general { color: @accent_color; }
+            .dictionary-icon-learner { color: #26a269; }
+            .dictionary-icon-orthographic { color: #9141ac; }
+            .dictionary-icon-regency { color: #986a44; }
+            .dictionary-icon-synonyms { color: #b5830b; }
+            .dictionary-icon-phonetic { color: #1a7f9b; }
             """
         )
         Gtk.StyleContext.add_provider_for_display(
@@ -125,6 +134,11 @@ class Window(Adw.ApplicationWindow):
         self.refreshing_filters = False
         self.browse_current_hit = None
         self.browse_current_index = None
+        self.browse_positions = {}
+        self.list_has_before = self.list_has_after = False
+        self.history_target = None
+        self.updating_scope = False
+        self.rendering_hits = False
         self.pane = Gtk.Paned(
             orientation=Gtk.Orientation.HORIZONTAL,
             position=220,
@@ -141,8 +155,14 @@ class Window(Adw.ApplicationWindow):
         self.pane.set_shrink_start_child(False)
         sidebar_header = Adw.HeaderBar()
         sidebar_header.set_show_end_title_buttons(False)
-        self.content_title = Adw.WindowTitle(title="Verbum")
-        sidebar_header.set_title_widget(self.content_title)
+        brand = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        source_icon = Path(__file__).resolve().parent.parent / "data" / (APP_ID + ".svg")
+        self.app_icon = (Gtk.Image.new_from_file(str(source_icon)) if source_icon.is_file()
+                         else Gtk.Image.new_from_icon_name(APP_ID))
+        self.app_icon.set_pixel_size(32)
+        brand.append(self.app_icon)
+        brand.append(label("Verbum", "title-2"))
+        sidebar_header.set_title_widget(brand)
         left.append(sidebar_header)
         heading = label("Dicionários", "heading")
         heading.set_selectable(False)
@@ -189,12 +209,9 @@ class Window(Adw.ApplicationWindow):
         self.forward.connect("clicked", lambda *_: self.navigate_history(1))
         header.pack_start(self.back)
         header.pack_start(self.forward)
-        self.search = Gtk.SearchEntry(
-            placeholder_text="Pesquisar palavra…",
-            hexpand=True,
-            width_chars=32,
-        )
-        header.set_title_widget(self.search)
+        self.content_title = Adw.WindowTitle(title="Verbum")
+        header.set_title_widget(self.content_title)
+        self.search = Gtk.SearchEntry(placeholder_text="Buscar verbetes", hexpand=True)
         menu = Gio.Menu()
         def add_action(name, callback):
             action = Gio.SimpleAction.new(name, None)
@@ -224,9 +241,13 @@ class Window(Adw.ApplicationWindow):
             menu.append_section(None, section)
         self.menu_button = Gtk.MenuButton(icon_name="open-menu-symbolic", menu_model=menu,
                                           tooltip_text="Menu principal")
-        header.pack_end(self.menu_button)
+        sidebar_header.pack_end(self.menu_button)
+        self.compact_menu = Gtk.MenuButton(icon_name="open-menu-symbolic", menu_model=menu, visible=False)
+        header.pack_end(self.compact_menu)
+        self.sidebar.connect("notify::visible", lambda *_:
+                             self.compact_menu.set_visible(not self.sidebar.get_visible()))
         right.append(header)
-        self.filters = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8,
+        self.filters = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6,
                                margin_start=12, margin_end=12, margin_top=8, margin_bottom=8)
         self.language = Gtk.DropDown()
         self.language.set_tooltip_text("Idioma dos dicionários")
@@ -234,20 +255,40 @@ class Window(Adw.ApplicationWindow):
         self.kind.set_tooltip_text("Tipo de dicionário")
         self.filters.append(self.language)
         self.filters.append(self.kind)
-        right.append(self.filters)
-        right.append(Gtk.Separator(orientation=Gtk.Orientation.HORIZONTAL))
-        # Flow of compact selectable results above the entry, never another sidebar.
-        self.results = Gtk.FlowBox(selection_mode=Gtk.SelectionMode.SINGLE,
-                                   min_children_per_line=1, max_children_per_line=8,
-                                   row_spacing=4, column_spacing=4,
-                                   margin_start=12, margin_end=12, margin_top=8, margin_bottom=8)
-        self.results.connect("selected-children-changed", self.on_result_selected)
-        result_scroll = Gtk.ScrolledWindow(max_content_height=132, propagate_natural_height=True)
-        result_scroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
-        result_scroll.set_child(self.results)
-        self.result_scroll = result_scroll
-        result_scroll.set_visible(False)
-        right.append(result_scroll)
+        left.insert_child_after(self.filters, heading)
+
+        self.search_bar = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8,
+                                  margin_start=12, margin_end=12, margin_top=10, margin_bottom=10)
+        self.search_bar.append(self.search)
+        self.scope = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL)
+        self.scope.add_css_class("linked")
+        self.scope_current = Gtk.ToggleButton(label="Dicionário atual", active=True)
+        self.scope_all = Gtk.ToggleButton(label="Todos os dicionários")
+        self.scope_all.set_group(self.scope_current)
+        for control in (self.scope_current, self.scope_all):
+            self.scope.append(control)
+            control.connect("toggled", self.on_scope_changed)
+        self.search_bar.append(self.scope)
+        right.append(self.search_bar)
+
+        self.reader_pane = Gtk.Paned(orientation=Gtk.Orientation.HORIZONTAL,
+                                     position=260, vexpand=True, hexpand=True,
+                                     margin_start=12, margin_end=12, margin_bottom=12)
+        right.append(self.reader_pane)
+        words = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+        words.set_size_request(210, -1)
+        self.reader_pane.set_start_child(words)
+        self.reader_pane.set_resize_start_child(False)
+        self.reader_pane.set_shrink_start_child(False)
+        self.results_title = label("Verbetes", "heading")
+        self.results_title.set_margin_start(8)
+        words.append(self.results_title)
+        self.results = Gtk.ListBox(selection_mode=Gtk.SelectionMode.SINGLE)
+        self.results.add_css_class("navigation-sidebar")
+        self.results.connect("row-selected", self.on_result_selected)
+        self.result_scroll = scroll(self.results)
+        self.result_scroll.set_vexpand(True)
+        words.append(self.result_scroll)
 
         # Dictionary-style bottom index.  Keep the full # + A..Z row
         # visible whenever the window has enough width.
@@ -260,108 +301,80 @@ class Window(Adw.ApplicationWindow):
             margin_bottom=6,
         )
 
-        arrows = Gtk.Box(
-            orientation=Gtk.Orientation.HORIZONTAL,
-            spacing=6,
-            halign=Gtk.Align.CENTER,
-        )
-        self.index_first = Gtk.Button(
-            label="<<",
-            tooltip_text="Primeiro verbete do índice atual",
-        )
-        self.index_first.add_css_class("flat")
-        self.index_first.connect(
-            "clicked", lambda *_: self.jump_index_edge("first")
-        )
-        arrows.append(self.index_first)
-
-        self.word_previous = Gtk.Button(
-            label="←",
-            tooltip_text="Verbete anterior",
-        )
-        self.word_previous.add_css_class("flat")
-        self.word_previous.connect(
-            "clicked", lambda *_: self.navigate_browse(-1)
-        )
-        arrows.append(self.word_previous)
-
-        self.current_index_label = Gtk.Label(label="")
-        self.current_index_label.add_css_class("dim-label")
-        self.current_index_label.set_selectable(False)
-        self.current_index_label.set_width_chars(2)
-        arrows.append(self.current_index_label)
-
-        self.word_next = Gtk.Button(
-            label="→",
-            tooltip_text="Próximo verbete",
-        )
-        self.word_next.add_css_class("flat")
-        self.word_next.connect(
-            "clicked", lambda *_: self.navigate_browse(1)
-        )
-        arrows.append(self.word_next)
-
-        self.index_last = Gtk.Button(
-            label=">>",
-            tooltip_text="Último verbete do índice atual",
-        )
-        self.index_last.add_css_class("flat")
-        self.index_last.connect(
-            "clicked", lambda *_: self.jump_index_edge("last")
-        )
-        arrows.append(self.index_last)
-        self.browse_controls.append(arrows)
-
-        # At the 1024x768 reference resolution the complete index must
-        # remain visible.  Do not hide letters behind a horizontal scroller.
-        alphabet = Gtk.Box(
-            orientation=Gtk.Orientation.HORIZONTAL,
-            spacing=0,
-            homogeneous=True,
-            hexpand=True,
-        )
-        alphabet.set_margin_start(0)
-        alphabet.set_margin_end(0)
         self.alphabet_buttons = {}
-        for key in ["#"] + [
-            chr(code) for code in range(ord("A"), ord("Z") + 1)
-        ]:
-            jump = Gtk.Button(label=key)
-            jump.add_css_class("flat")
-            jump.add_css_class("alphabet-index")
-            jump.set_size_request(12, -1)
-            jump.set_hexpand(True)
-            jump.set_tooltip_text(
-                "Números e símbolos" if key == "#"
-                else "Primeiro verbete com " + key
-            )
-            jump.connect(
-                "clicked",
-                lambda _button, value=key: self.jump_browse(value),
-            )
-            self.alphabet_buttons[key] = jump
-            alphabet.append(jump)
-        self.browse_controls.append(alphabet)
-        self.browse_controls.set_visible(False)
+        for keys in ("#ABCDEFGHIJKLM", "NOPQRSTUVWXYZ"):
+            alphabet = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=0,
+                               homogeneous=True, hexpand=True)
+            for key in keys:
+                jump = Gtk.Button(label=key)
+                jump.add_css_class("flat")
+                jump.add_css_class("alphabet-index")
+                jump.set_tooltip_text("Números e símbolos" if key == "#" else
+                                      "Primeiro verbete com " + key)
+                jump.connect("clicked", lambda _button, value=key: self.jump_browse(value))
+                self.alphabet_buttons[key] = jump
+                alphabet.append(jump)
+            self.browse_controls.append(alphabet)
+        index_edges = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6,
+                              halign=Gtk.Align.CENTER)
+        self.index_first = Gtk.Button(icon_name="go-first-symbolic", tooltip_text="Primeiro verbete da letra")
+        self.index_last = Gtk.Button(icon_name="go-last-symbolic", tooltip_text="Último verbete da letra")
+        self.current_index_label = Gtk.Label(label="", width_chars=2)
+        self.current_index_label.add_css_class("dim-label")
+        for control, edge in ((self.index_first, "first"), (self.index_last, "last")):
+            control.add_css_class("flat")
+            control.connect("clicked", lambda _, value=edge: self.jump_index_edge(value))
+        index_edges.append(self.index_first)
+        index_edges.append(self.current_index_label)
+        index_edges.append(self.index_last)
+        self.browse_controls.prepend(index_edges)
+        words.append(self.browse_controls)
 
+        reader = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, hexpand=True, vexpand=True,
+                         margin_start=8)
+        reader.add_css_class("verbum-reading")
+        self.reader_pane.set_end_child(reader)
+        self.reader_pane.set_shrink_end_child(False)
         self.detail = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12,
-                              margin_start=24, margin_end=24, margin_top=24, margin_bottom=32)
-        clamp = Adw.Clamp(maximum_size=760, tightening_threshold=580)
+                              margin_start=24, margin_end=24, margin_top=24, margin_bottom=24)
+        clamp = Adw.Clamp(maximum_size=900, tightening_threshold=580)
         clamp.set_child(self.detail)
-        content_scroll = scroll(clamp)
-        content_scroll.set_vexpand(True)
-        right.append(content_scroll)
-        right.append(self.browse_controls)
-        self.search.connect("search-changed", self.schedule_search)
+        self.content_scroll = scroll(clamp)
+        self.content_scroll.set_vexpand(True)
+        reader.append(self.content_scroll)
+        reader.append(Gtk.Separator(orientation=Gtk.Orientation.HORIZONTAL))
+        navigation = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8,
+                             margin_start=12, margin_end=12, margin_top=8, margin_bottom=8)
+        self.word_previous = Gtk.Button(label="‹ Anterior", sensitive=False)
+        self.word_next = Gtk.Button(label="Próximo ›", sensitive=False)
+        self.word_previous.connect("clicked", lambda *_: self.navigate_word(-1))
+        self.word_next.connect("clicked", lambda *_: self.navigate_word(1))
+        navigation.append(self.word_previous)
+        navigation.append(Gtk.Box(hexpand=True))
+        navigation.append(self.word_next)
+        reader.append(navigation)
+        shortcuts = Gtk.ShortcutController()
+        shortcuts.set_scope(Gtk.ShortcutScope.MANAGED)
+        shortcuts.add_shortcut(Gtk.Shortcut.new(
+            Gtk.ShortcutTrigger.parse_string("<Control>f"),
+            Gtk.CallbackAction.new(self.focus_search),
+        ))
+        self.add_controller(shortcuts)
+        self.search.connect("changed", self.schedule_search)
         self.language.connect("notify::selected", self.on_filter_changed)
         self.kind.connect("notify::selected", self.on_filter_changed)
         self.search.connect("activate", lambda *_: self.run_search_now())
         self.refresh_dictionaries()
         self.show_empty()
 
+    def focus_search(self, *_):
+        self.search.grab_focus()
+        return True
+
     def show_empty(self, title="Pesquisar palavras", description="Digite uma palavra ou importe um dicionário para começar."):
         self.reset_detail()
-        self.content_title.set_title("Verbum")
+        self.word_previous.set_sensitive(False)
+        self.word_next.set_sensitive(False)
         page = Adw.StatusPage(icon_name="system-search-symbolic", title=title, description=description)
         self.detail.append(page)
 
@@ -402,22 +415,21 @@ class Window(Adw.ApplicationWindow):
         self.refreshing_filters = True
         clear(self.dictionary)
         selected = None
-        for m in [None] + self.registry.list(language=language, function=kind):
+        for m in self.registry.list(language=language, function=kind):
             row = Gtk.ListBoxRow()
-            row.slug = m["slug"] if m else None
+            row.slug = m["slug"]
             box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8,
                           margin_start=12, margin_end=12, margin_top=8, margin_bottom=8)
-            box.append(Gtk.Image.new_from_icon_name("x-office-address-book-symbolic" if m else "view-list-symbolic"))
-            if m:
-                source_name, edition_title = dictionary_identity(m)
-                title_text = source_name or m["title"]
-            else:
-                source_name, edition_title = "Todos", ""
-                title_text = "Todos"
-            title = Gtk.Label(label=title_text, xalign=0, ellipsize=Pango.EllipsizeMode.END)
-            box.append(title)
-            if m:
-                row.set_tooltip_text(edition_title or m["title"])
+            icon = Gtk.Image.new_from_icon_name("x-office-address-book-symbolic")
+            icon.add_css_class("dictionary-icon-" + m["function"])
+            box.append(icon)
+            source_name, edition_title = dictionary_identity(m)
+            title_text = source_name or m["title"]
+            if m["origin"] == "luft" and edition_title:
+                title_text = "Luft — Nominal" if "nominal" in edition_title.casefold() else "Luft — Verbal"
+            row.title_text = title_text
+            box.append(Gtk.Label(label=title_text, xalign=0, ellipsize=Pango.EllipsizeMode.END))
+            row.set_tooltip_text(edition_title or m["title"])
             row.set_child(box)
             self.dictionary.append(row)
             if row.slug == preferred:
@@ -434,13 +446,41 @@ class Window(Adw.ApplicationWindow):
         if not self.refreshing_filters:
             self.browse_current_hit = None
             self.browse_current_index = None
-            self.browse_controls.set_visible(bool(self.selected_dictionary()))
             self.schedule_search()
 
-    def on_result_selected(self, box):
-        children = box.get_selected_children()
-        if children:
-            self.select_result(box, children[0])
+    def searching(self):
+        return bool(self.search.get_text().strip())
+
+    def update_mode(self):
+        selected = self.selected_dictionary()
+        searching = self.searching()
+        row = self.dictionary.get_selected_row()
+        manifest = next((m for m in self.manifests if m["slug"] == selected), None)
+        name, edition = dictionary_identity(manifest)
+        if row is not None:
+            name = row.title_text
+        self.updating_scope = True
+        try:
+            self.scope_current.set_label(name or "Dicionário atual")
+            self.scope_current.set_sensitive(bool(selected))
+            if not selected:
+                self.scope_all.set_active(True)
+        finally:
+            self.updating_scope = False
+        global_search = searching and self.scope_all.get_active()
+        self.content_title.set_title("Todos os dicionários" if global_search else name or "Verbum")
+        self.content_title.set_subtitle("" if global_search else edition)
+        self.scope.set_visible(searching)
+        self.browse_controls.set_visible(bool(selected) and not searching)
+        self.results_title.set_text("Resultados" if searching else "Verbetes")
+
+    def on_scope_changed(self, control):
+        if not self.updating_scope and control.get_active():
+            self.schedule_search()
+
+    def on_result_selected(self, box, row):
+        if row is not None and not self.rendering_hits:
+            self.select_result(box, row)
 
     def run_search_now(self):
         if self.timeout:
@@ -452,7 +492,7 @@ class Window(Adw.ApplicationWindow):
     def remember_hit(self, hit):
         if self.restoring_history:
             return
-        state = (self.search.get_text(), hit)
+        state = (self.search.get_text(), hit, self.selected_dictionary(), self.scope_all.get_active())
         if self.history_position >= 0:
             last = self.history[self.history_position]
             if last[0] == state[0] and last[1]["dictionary"] == hit["dictionary"] and last[1]["entry_id"] == hit["entry_id"]:
@@ -470,21 +510,23 @@ class Window(Adw.ApplicationWindow):
         if not 0 <= target < len(self.history):
             return
         self.history_position = target
-        query, hit = self.history[target]
-        self.restoring_history = True
+        query, hit, dictionary, all_scope = self.history[target]
+        row = self.dictionary.get_first_child()
+        while row is not None:
+            if row.slug == dictionary:
+                self.dictionary.select_row(row)
+                break
+            row = row.get_next_sibling()
+        if not query.strip():
+            self.browse_positions[hit["dictionary"]] = hit["entry_id"]
+        self.updating_scope = True
         try:
-            self.search.set_text(query)
-            if self.timeout:
-                GLib.source_remove(self.timeout)
-                self.timeout = 0
-            self.generation += 1
-            clear(self.results)
-            self.result_scroll.set_visible(False)
-            row = Gtk.FlowBoxChild()
-            row.hit = hit
-            self.select_result(self.results, row)
+            (self.scope_all if all_scope else self.scope_current).set_active(True)
         finally:
-            self.restoring_history = False
+            self.updating_scope = False
+        self.search.set_text(query)
+        self.history_target = (hit["dictionary"], hit["entry_id"])
+        self.run_search_now()
         self.update_history_buttons()
 
     def show_about(self, *_):
@@ -569,192 +611,193 @@ class Window(Adw.ApplicationWindow):
         future.add_done_callback(finish)
 
     def schedule_search(self, *_):
+        self.history_target = None
+        self.update_mode()
+        self.word_previous.set_sensitive(False)
+        self.word_next.set_sensitive(False)
         self.generation += 1
         if self.timeout:
             GLib.source_remove(self.timeout)
         self.timeout = GLib.timeout_add(180, self.run_search)
 
-    def render_hits(self, hits, *, auto_select=True):
-        clear(self.results)
-        for hit, (lemma, pos) in zip(hits, result_labels(hits)):
-            row = Gtk.FlowBoxChild()
-            row.hit = hit
-            box = Gtk.Box(
-                orientation=Gtk.Orientation.HORIZONTAL,
-                spacing=6,
-                margin_start=10,
-                margin_end=10,
-                margin_top=8,
-                margin_bottom=8,
-            )
-            word = Gtk.Label(label=lemma, xalign=0)
-            word.set_ellipsize(Pango.EllipsizeMode.END)
-            box.append(word)
-            if pos:
-                grammar = Gtk.Label(xalign=0)
-                grammar.set_markup(
-                    "<i>(" + GLib.markup_escape_text(pos) + ")</i>"
-                )
-                grammar.add_css_class("dim-label")
-                grammar.set_ellipsize(Pango.EllipsizeMode.END)
-                box.append(grammar)
-            source = next(
-                (
-                    m["title"] for m in self.manifests
-                    if m["slug"] == hit["dictionary"]
-                ),
-                hit["dictionary"],
-            )
-            row.set_tooltip_text(
-                lemma + (" (" + pos + ")" if pos else "") + "\n" + source
-            )
-            row.set_child(box)
-            self.results.insert(row, -1)
-
-        self.result_scroll.set_visible(bool(hits))
+    def render_hits(self, hits, *, auto_select=True, selected_id=None):
+        self.rendering_hits = True
+        chosen = None
+        target = self.history_target
+        try:
+            clear(self.results)
+            for hit, (lemma, pos) in zip(hits, result_labels(hits)):
+                row = Gtk.ListBoxRow()
+                row.hit = hit
+                box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2,
+                              margin_start=10, margin_end=10, margin_top=8, margin_bottom=8)
+                box.append(Gtk.Label(label=lemma, xalign=0, ellipsize=Pango.EllipsizeMode.END))
+                manifest = next((m for m in self.manifests if m["slug"] == hit["dictionary"]), None)
+                name, edition = dictionary_identity(manifest)
+                meta = (" · ".join(filter(None, (edition or name or hit["dictionary"], pos)))
+                        if self.searching() and self.scope_all.get_active() else pos)
+                if meta:
+                    grammar = Gtk.Label(label=meta, xalign=0, ellipsize=Pango.EllipsizeMode.END)
+                    grammar.add_css_class("dim-label")
+                    grammar.add_css_class("caption")
+                    box.append(grammar)
+                row.set_tooltip_text(lemma + "\n" + (edition or name or hit["dictionary"]))
+                row.set_child(box)
+                self.results.append(row)
+                if target == (hit["dictionary"], hit["entry_id"]):
+                    chosen = row
+                elif target is None and selected_id == hit["entry_id"]:
+                    chosen = row
+            self.result_scroll.set_visible(True)
+        finally:
+            self.rendering_hits = False
+        self.history_target = None
         if hits and auto_select:
-            self.results.select_child(self.results.get_child_at_index(0))
+            row = chosen or self.results.get_row_at_index(0)
+            self.restoring_history = target is not None
+            try:
+                self.results.select_row(row)
+            finally:
+                self.restoring_history = False
+            self.scroll_to_row(row)
+        else:
+            self.update_word_buttons()
+
+    def scroll_to_row(self, row):
+        def align():
+            if self.closed or row.get_parent() != self.results:
+                return GLib.SOURCE_REMOVE
+            ok, bounds = row.compute_bounds(self.results)
+            if ok:
+                adj = self.result_scroll.get_vadjustment()
+                top = bounds.get_y()
+                bottom = top + bounds.get_height()
+                if top < adj.get_value():
+                    adj.set_value(top)
+                elif bottom > adj.get_value() + adj.get_page_size():
+                    adj.set_value(bottom - adj.get_page_size())
+            return GLib.SOURCE_REMOVE
+        GLib.idle_add(align)
+
+    def update_word_buttons(self):
+        row = self.results.get_selected_row()
+        browse = not self.searching()
+        self.word_previous.set_sensitive(bool(row and (
+            row.get_previous_sibling() or (browse and self.list_has_before))))
+        self.word_next.set_sensitive(bool(row and (
+            row.get_next_sibling() or (browse and self.list_has_after))))
 
     def update_browse_navigation(self, hit):
         selected = self.selected_dictionary()
-        visible = bool(selected)
+        visible = bool(selected) and not self.searching()
         self.browse_controls.set_visible(visible)
         if not visible:
-            self.browse_current_hit = None
-            self.browse_current_index = None
             return
-
         if hit is not None and hit.get("dictionary") == selected:
             self.browse_current_hit = hit
-            index = hit.get("index")
-            if index is None:
-                index = lexical_index(hit.get("entry", {}).get("lemma", ""))
-            self.browse_current_index = index
-        else:
-            index = getattr(self, "browse_current_index", None)
-
+            self.browse_positions[selected] = hit["entry_id"]
+            self.browse_current_index = hit.get("index") or lexical_index(hit["entry"]["lemma"])
+        index = self.browse_current_index
         indexed = index in self.alphabet_buttons
         self.index_first.set_sensitive(indexed)
         self.index_last.set_sensitive(indexed)
         self.current_index_label.set_text(index or "·")
-
         for key, control in self.alphabet_buttons.items():
             if key == index:
                 control.add_css_class("alphabet-index-current")
             else:
                 control.remove_css_class("alphabet-index-current")
 
-    def show_browse_hit(self, hit):
-        if hit is None:
-            return
-        row = Gtk.FlowBoxChild()
-        row.hit = hit
-        self.select_result(None, row)
+    def show_browse_window(self, window):
+        self.list_has_before = window["has_before"]
+        self.list_has_after = window["has_after"]
+        self.render_hits(window["hits"], selected_id=window["entry_id"])
+        if window["hits"]:
+            self.status.set_text("Navegando pelo dicionário.")
+        else:
+            self.browse_current_hit = self.browse_current_index = None
+            self.show_empty("Dicionário vazio", "Nenhum verbete disponível.")
+            self.update_browse_navigation(None)
 
     def jump_browse(self, letter, edge="first"):
         selected = self.selected_dictionary()
-        if not selected:
+        if not selected or self.searching():
             return
-        generation = self.generation = self.generation + 1
-        title = "números e símbolos" if letter == "#" else str(letter).upper()
-        self.status.set_text("Abrindo " + title + "…")
-
-        def complete(hit, error):
-            if generation != self.generation:
-                return
-            if error:
-                self.status.set_text(str(error))
-                return
-            if hit is None:
-                self.status.set_text("Nenhum verbete neste índice.")
-                return
-            self.browse_current_hit = hit
-            self.show_browse_hit(hit)
-            self.update_browse_navigation(hit)
-            self.word_previous.set_sensitive(True)
-            self.word_next.set_sensitive(True)
-            self.status.set_text("Navegando pelo dicionário.")
-
-        self.work(
-            lambda: self.registry.browse_entry(
-                selected, letter=letter, edge=edge
-            ),
-            complete,
-        )
+        self.run_browse_request(selected, lambda: self.registry.browse_entry(
+            selected, letter=letter, edge=edge), "Nenhum verbete neste índice.")
 
     def jump_index_edge(self, edge):
-        index = getattr(self, "browse_current_index", None)
-        if index not in self.alphabet_buttons:
+        index = self.browse_current_index
+        if index in self.alphabet_buttons:
+            self.jump_browse(index, edge=edge)
+
+    def navigate_word(self, direction):
+        row = self.results.get_selected_row()
+        if row is None:
             return
-        self.jump_browse(index, edge=edge)
+        neighbor = row.get_previous_sibling() if direction < 0 else row.get_next_sibling()
+        if neighbor is not None:
+            self.results.select_row(neighbor)
+            self.scroll_to_row(neighbor)
+        elif not self.searching():
+            self.navigate_browse(direction)
 
     def navigate_browse(self, direction):
         selected = self.selected_dictionary()
         current = self.browse_current_hit
-        if (
-            not selected
-            or current is None
-            or current.get("dictionary") != selected
-        ):
+        if self.searching() or not selected or current is None or current["dictionary"] != selected:
             return
+        self.run_browse_request(selected, lambda: self.registry.browse_entry(
+            selected, current["entry_id"], direction=direction), "Limite do dicionário.")
 
+    def run_browse_request(self, selected, anchor, empty_message):
+        if self.timeout:
+            GLib.source_remove(self.timeout)
+            self.timeout = 0
         generation = self.generation = self.generation + 1
+        self.word_previous.set_sensitive(False)
+        self.word_next.set_sensitive(False)
+        self.status.set_text("Abrindo dicionário…")
 
-        def complete(hit, error):
+        def load():
+            hit = anchor()
+            return self.registry.browse_window(selected, hit["entry_id"]) if hit else None
+
+        def complete(window, error):
             if generation != self.generation:
                 return
             if error:
                 self.status.set_text(str(error))
-                return
-            if hit is None:
-                if direction < 0:
-                    self.word_previous.set_sensitive(False)
-                else:
-                    self.word_next.set_sensitive(False)
-                return
-            self.browse_current_hit = hit
-            self.show_browse_hit(hit)
-            self.update_browse_navigation(hit)
-            self.word_previous.set_sensitive(True)
-            self.word_next.set_sensitive(True)
-            self.status.set_text("Navegando pelo dicionário.")
+                self.update_word_buttons()
+            elif window is None:
+                self.status.set_text(empty_message)
+                self.update_word_buttons()
+            else:
+                self.show_browse_window(window)
 
-        self.work(
-            lambda: self.registry.browse_entry(
-                selected,
-                current["entry_id"],
-                direction=direction,
-            ),
-            complete,
-        )
+        self.work(load, complete)
 
     def run_browse(self, selected, generation):
         self.status.set_text("Abrindo dicionário…")
-        clear(self.results)
-        self.result_scroll.set_visible(False)
-        self.browse_controls.set_visible(True)
+        entry_id = self.browse_positions.get(selected)
 
-        def complete(hit, error):
+        def load():
+            window = self.registry.browse_window(selected, entry_id)
+            if entry_id is not None and not window["hits"]:
+                window = self.registry.browse_window(selected)
+            return window
+
+        def complete(window, error):
             if generation != self.generation:
                 return
             if error:
+                self.render_hits([])
                 self.status.set_text(str(error))
-                return
-            if hit is None:
-                self.show_empty("Dicionário vazio", "Nenhum verbete disponível.")
-                self.update_browse_navigation(None)
-                return
-            self.browse_current_hit = hit
-            self.show_browse_hit(hit)
-            self.update_browse_navigation(hit)
-            self.word_previous.set_sensitive(False)
-            self.word_next.set_sensitive(True)
-            self.status.set_text("Navegando pelo dicionário.")
+                self.show_empty("Não foi possível abrir o dicionário", str(error))
+            else:
+                self.show_browse_window(window)
 
-        self.work(
-            lambda: self.registry.browse_entry(selected),
-            complete,
-        )
+        self.work(load, complete)
         return GLib.SOURCE_REMOVE
 
     def run_search(self):
@@ -762,48 +805,41 @@ class Window(Adw.ApplicationWindow):
         query = self.search.get_text().strip()
         generation = self.generation
         selected = self.selected_dictionary()
-        self.browse_controls.set_visible(bool(selected))
+        self.update_mode()
+        self.word_previous.set_sensitive(False)
+        self.word_next.set_sensitive(False)
         language = self.filter_value(self.language, self.language_keys)
         kind = self.filter_value(self.kind, self.kind_keys)
-
         if not query:
             if selected:
                 return self.run_browse(selected, generation)
-            clear(self.results)
-            self.result_scroll.set_visible(False)
-            self.browse_controls.set_visible(False)
+            self.render_hits([])
             self.show_empty()
-            self.status.set_text("Digite uma palavra ou selecione um dicionário.")
+            self.status.set_text("Importe ou selecione um dicionário.")
             return GLib.SOURCE_REMOVE
 
-        self.browse_controls.set_visible(bool(selected))
+        self.list_has_before = self.list_has_after = False
         self.status.set_text("Pesquisando…")
+        dictionary = None if self.scope_all.get_active() else selected
 
         def find():
-            return self.registry.search(
-                query,
-                mode="smart",
-                limit=100,
-                dictionary=selected,
-                language=language,
-                function=kind,
-            )
+            return self.registry.search(query, mode="smart", limit=100,
+                                        dictionary=dictionary, language=language, function=kind)
 
         def complete(hits, error):
             if generation != self.generation:
                 return
             if error:
-                clear(self.results)
-                self.result_scroll.set_visible(False)
+                self.render_hits([])
+                self.show_empty("Falha na pesquisa", str(error))
                 self.status.set_text(str(error))
                 return
-
+            self.results_title.set_text(f"Resultados ({len(hits)})")
             self.render_hits(hits)
             if hits and all(h.get("match") == "similar" for h in hits):
                 self.status.set_text("Palavras semelhantes encontradas.")
             else:
                 self.status.set_text(f"{len(hits)} resultado(s), máximo 100.")
-
             if not hits:
                 self.show_empty("Nenhum resultado", "Tente outra grafia ou palavra.")
 
@@ -830,16 +866,10 @@ class Window(Adw.ApplicationWindow):
         self.reset_detail()
         hit = row.hit
         self.remember_hit(hit)
-        selected = self.selected_dictionary()
-        if selected and hit.get("dictionary") == selected:
-            self.browse_current_hit = hit
-            self.update_browse_navigation(hit)
-            self.word_previous.set_sensitive(True)
-            self.word_next.set_sensitive(True)
-        else:
-            self.update_browse_navigation(None)
+        self.update_browse_navigation(hit)
+        self.update_word_buttons()
+        self.content_scroll.get_vadjustment().set_value(0)
         e = hit["entry"]
-        self.content_title.set_title("Verbum")
         head = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4, halign=Gtk.Align.START)
         head.append(label(e["lemma"], "title-1"))
         homograph = e.get("homograph")
@@ -855,8 +885,8 @@ class Window(Adw.ApplicationWindow):
             None,
         )
         source_name, edition_title = dictionary_identity(manifest)
-        if source_name:
-            source_label = label(source_name, "caption")
+        if source_name and self.searching() and self.scope_all.get_active():
+            source_label = label(edition_title or source_name, "caption")
             source_label.add_css_class("dim-label")
             source_label.set_selectable(False)
             if edition_title:
@@ -864,10 +894,19 @@ class Window(Adw.ApplicationWindow):
             self.detail.append(source_label)
 
         grammar = e.get("grammar", {})
+        parts = []
+        syllables = e.get("syllabification") or e.get("syllables") or e.get("silabacao")
+        if isinstance(syllables, list) and all(isinstance(s, str) for s in syllables):
+            syllables = "-".join(syllables)
+        if isinstance(syllables, str) and syllables.strip():
+            parts.append(syllables.strip())
         if isinstance(grammar, dict):
-            parts = values(grammar.get("pos")) + values(grammar.get("notes"))
-            if parts:
-                self.detail.append(label(" · ".join(parts), "caption"))
+            parts += values(grammar.get("pos")) + values(grammar.get("notes"))
+        if parts:
+            meta = label(" · ".join(parts), "dim-label")
+            meta.add_css_class("verbum-grammar")
+            self.detail.append(meta)
+        self.detail.append(Gtk.Separator(orientation=Gtk.Orientation.HORIZONTAL))
         variants = values(e.get("variants"))
         if variants:
             self.detail.append(label("Variantes: " + ", ".join(variants)))
@@ -920,7 +959,9 @@ class Window(Adw.ApplicationWindow):
                 if not isinstance(example, dict) or not example.get("text"):
                     continue
                 line = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
-                text = label("• " + example["text"], "dim-label")
+                text = label(example["text"], "dim-label")
+                text.add_css_class("verbum-example")
+                text.set_margin_start(24)
                 text.set_hexpand(True)
                 line.append(text)
                 audio = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
@@ -951,6 +992,7 @@ class Window(Adw.ApplicationWindow):
                             valign=Gtk.Align.START,
                         )
                         marker = label(str(number) if position == 0 else "", "heading")
+                        marker.add_css_class("verbum-sense-number")
                         marker.set_width_chars(2)
                         marker.set_xalign(1)
                         marker.set_selectable(False)
@@ -1248,6 +1290,7 @@ class Window(Adw.ApplicationWindow):
                     transient=self.preferences or self,
                 )
                 return
+            self.browse_positions.pop(m["slug"], None)
             self.generation += 1
             clear(self.results)
             self.show_empty()
@@ -1634,12 +1677,10 @@ class Window(Adw.ApplicationWindow):
             elif error:
                 self.show_error_dialog("Não foi possível importar", error)
             else:
+                if rebuild:
+                    self.browse_positions.pop(result["slug"], None)
                 self.refresh_dictionaries()
                 self.populate_preferences()
-                if rebuild:
-                    self.generation += 1
-                    clear(self.results)
-                    self.populate_preferences()
                 message = f'Dicionário {"reconstruído" if rebuild else "importado"}: {result["entries"]:n} verbetes'
                 missing = result.get("missing_resources", 0)
                 if missing:

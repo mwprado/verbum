@@ -364,6 +364,36 @@ class Registry:
         }
 
 
+    def browse_window(self, dictionary, entry_id=None, *, before=20, after=59):
+        """A bounded, ordered window of entries around a full lexical key."""
+        if not isinstance(before, int) or not isinstance(after, int) or not (
+            0 <= before <= 200 and 0 <= after <= 200
+        ):
+            raise ValueError("before and after must be 0..200")
+        manifest, path = self.dictionary(dictionary)
+        with closing(connect_read(path)) as db:
+            fields = "SELECT normalized,lemma,id,payload FROM entries "
+            if entry_id is None:
+                anchor = db.execute(fields + "ORDER BY normalized,lemma,id LIMIT 1").fetchone()
+            else:
+                anchor = db.execute(fields + "WHERE id=?", (entry_id,)).fetchone()
+            if anchor is None:
+                return {"hits": [], "entry_id": None, "has_before": False, "has_after": False}
+            key = anchor[:3]
+            left = db.execute(fields + "WHERE (normalized,lemma,id) < (?,?,?) "
+                              "ORDER BY normalized DESC,lemma DESC,id DESC LIMIT ?",
+                              (*key, before + 1)).fetchall()
+            right = db.execute(fields + "WHERE (normalized,lemma,id) > (?,?,?) "
+                               "ORDER BY normalized,lemma,id LIMIT ?",
+                               (*key, after + 1)).fetchall()
+        rows = list(reversed(left[:before])) + [anchor] + right[:after]
+        return {"hits": [
+            {"dictionary": manifest["slug"], "entry_id": row[2],
+             "entry": json.loads(row[3]), "index": lexical_index(row[1]), "match": "browse"}
+            for row in rows
+        ], "entry_id": anchor[2], "has_before": len(left) > before,
+           "has_after": len(right) > after}
+
     def browse(self, dictionary, page=0, page_size=100, seek=None):
         """Browse one installed dictionary without loading its full index.
 
