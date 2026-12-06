@@ -1005,7 +1005,10 @@ class Window(Adw.ApplicationWindow):
                     continue
                 definitions = values(sense.get("definitions"))
                 examples = values(sense.get("examples"))
-                if definitions or examples or sense.get("example_details"):
+                heading = sense.get("heading")
+                if heading:
+                    self.detail.append(label(heading, "heading"))
+                if definitions or examples or sense.get("example_details") or sense.get("notes") or sense.get("regency_labels"):
                     rendered = True
                     number = sense.get("index", n)
                     for construction in values(sense.get("regency_labels")):
@@ -1018,7 +1021,8 @@ class Window(Adw.ApplicationWindow):
                         )
                         marker = label(str(number) if position == 0 else "", "heading")
                         marker.add_css_class("verbum-sense-number")
-                        marker.set_width_chars(2)
+                        marker.set_width_chars(max(2, min(10, len(str(number)))))
+                        line.set_margin_start(min(4, sense.get("depth", 0)) * 14)
                         marker.set_valign(Gtk.Align.START)
                         marker.set_xalign(1)
                         marker.set_selectable(False)

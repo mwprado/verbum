@@ -46,6 +46,10 @@ def main(argv=None):
     audit.add_argument("source", nargs="?", type=Path)
     audit.add_argument("--media-dir", type=Path)
     audit.add_argument("--dictionary", default="pt-br-houaiss-general")
+    houaiss = sub.add_parser("compile-houaiss", help="Compile coded original Houaiss directly to VLF3 TEI")
+    houaiss.add_argument("source", type=Path)
+    houaiss.add_argument("--output", required=True, type=Path)
+    houaiss.add_argument("--schema", type=Path)
     tei = sub.add_parser("convert-tei", help="Stage VLF 3 TEI P5 conversions without activating them")
     tei.add_argument("--output", required=True, type=Path)
     tei.add_argument("--dictionary", help="Convert one dictionary by slug or UUID; default: all installed")
@@ -105,6 +109,9 @@ def main(argv=None):
                 if not source:
                     raise ValueError("Informe o caminho da fonte original do Houaiss.")
             result = audit_houaiss(source, args.media_dir)
+        elif args.command == "compile-houaiss":
+            from .houaiss_coded import compile_houaiss
+            result = compile_houaiss(args.source, args.output, args.schema)
         elif args.command == "convert-tei":
             from .tei import convert_collection
             result = convert_collection(registry, args.output, args.schema, args.dictionary, args.source)

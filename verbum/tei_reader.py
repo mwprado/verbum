@@ -90,20 +90,38 @@ def entry_view(raw):
         return texts(parent, Q("xr") + "/" + Q("ref"))
     def translations(parent):
         return texts(parent, Q("cit") + "[@type='translation']/" + Q("quote"))
-    for sense in root.findall(Q("sense")):
+    def sense_view(sense, depth=0, heading=None, scope=None):
         index = sense.get("n", str(len(out["senses"]) + 1))
-        _, labels = grammar(sense)
-        definitions = texts(sense, Q("def"))
-        definitions += translations(sense)
+        gram, labels = grammar(sense)
+        if scope is not None:
+            scoped_gram, scoped_labels = grammar(scope)
+            labels = scoped_gram["pos"] + scoped_gram["notes"] + scoped_labels + labels
+        labels = gram["pos"] + gram["notes"] + labels + texts(sense, Q("usg")) + texts(sense, Q("date"))
+        if scope is not None:
+            labels = texts(scope, Q("usg")) + texts(scope, Q("date")) + labels
+        definitions = texts(sense, Q("def")) + translations(sense)
         out["senses"].append({"index": index, "definitions": definitions,
                               "example_details": examples(sense),
                               "regency_labels": labels,
-                              "notes": notes(sense)})
+                              "notes": notes(sense),
+                              "heading": heading, "depth": depth})
+        for child in sense.findall(Q("sense")):
+            sense_view(child, depth + 1)
+    for sense in root.findall(Q("sense")):
+        sense_view(sense)
+    for phrase in root.findall(Q("re")):
+        heading = " · ".join(texts(phrase, Q("form") + "/" + Q("orth")))
+        for i, sense in enumerate(phrase.findall(Q("sense"))):
+            sense_view(sense, heading=heading if i == 0 else None, scope=phrase if i == 0 else None)
+        if not phrase.findall(Q("sense")) and heading:
+            out["senses"].append({"heading": heading, "definitions": texts(phrase, Q("def")),
+                                  "notes": notes(phrase), "example_details": examples(phrase)})
+    out["grammar"]["notes"] += texts(root, Q("usg")) + texts(root, Q("date"))
     out["definitions"] = texts(root, Q("def")) + translations(root)
     out["unassigned_examples"] = examples(root)
     out["example_details"] = out["unassigned_examples"]
     out["legacy_entries"] = related(root)
-    for sense in root.findall(Q("sense")):
+    for sense in root.iter(Q("sense")):
         out["legacy_entries"].extend(related(sense))
     out["etymology"] = "\n".join(texts(root, Q("etym")))
     out["notes"] = notes(root) + texts(root, Q("dictScrap"))

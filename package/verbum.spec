@@ -6,7 +6,7 @@
 
 Name:           verbum
 Version:        0.5.0
-Release:        80%{?dist}
+Release:        81%{?dist}
 Summary:        Multilingual dictionary and lexical service for GNOME
 
 License:        MIT AND GPL-3.0-or-later
@@ -137,6 +137,11 @@ update-mime-database mime-check
 %{_datadir}/metainfo/%{appid}.metainfo.xml
 
 %changelog
+* Sun Dec 06 2026 Moacyr Prado - 0.5.0-81
+- Compile original coded Houaiss directly to VLF3 with nested TEI senses and phrases.
+- Preserve every source block and audit unclassified source codes.
+- Display nested senses, grammatical labels and locutions in the existing reader.
+
 * Sun Dec 06 2026 Moacyr Prado - 0.5.0-80
 - Audit original Houaiss pickle and media directory without text-decoding binary values.
 - Preserve structured examples and embedded audio references in Apple lexical projection.
