@@ -31,6 +31,10 @@ def main(argv=None):
             p.add_argument("query")
             p.add_argument("--mode", choices=["smart", "prefix", "exact", "fulltext"], default="smart")
             p.add_argument("--limit", type=int, default=50)
+    tei = sub.add_parser("convert-tei", help="Stage VLF 3 TEI P5 conversions without activating them")
+    tei.add_argument("--output", required=True, type=Path)
+    tei.add_argument("--dictionary", help="Convert one dictionary by slug or UUID; default: all installed")
+    tei.add_argument("--schema", type=Path, help="Local TEI P5 Relax NG schema for per-entry validation")
     gui = sub.add_parser("gui", help="Launch the native GNOME interface")
     gui.add_argument("files", nargs="*", help="Local BGL files to confirm importing")
     desktop = sub.add_parser("install-desktop", help="Register Verbum and its BGL MIME type for this user")
@@ -60,6 +64,11 @@ def main(argv=None):
                 with Path(args.manifest).open("rb") as f:
                     metadata = tomllib.load(f)
             result = import_dictionary(registry, metadata, args.source, args.format, rebuild=args.rebuild)
+        elif args.command == "convert-tei":
+            from .tei import convert_collection
+            result = convert_collection(registry, args.output, args.schema, args.dictionary)
+            print(json.dumps(result, ensure_ascii=False, indent=2))
+            return int(any("error" in item for item in result))
         elif args.command == "media":
             from .media import entry_media, get_media
             if args.index is None:

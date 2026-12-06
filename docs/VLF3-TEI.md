@@ -1,0 +1,61 @@
+# VLF 3 — TEI P5 staging
+
+Baseline TEI P5 4.12.0 (namespace http://www.tei-c.org/ns/1.0).
+Use TEI Lex-0 as lexicographic guidance, not as a restriction on the
+full P5 multimedia vocabulary. No proprietary XML elements are needed
+for the initial conversion.
+
+## Convert the installed collection
+
+    verbum convert-tei --output "$HOME/verbum-vlf3"
+
+Optionally use --dictionary SLUG for a single installed work.
+Supply --schema /path/to/tei_all.rng to check each entry in a complete
+TEI document wrapper against a local official Relax NG schema. The
+converter does not download schemas or resources. Record the supplied
+schema hash. Per-entry Relax NG validation is not full-document
+Schematron validation or proof of semantic fidelity.
+
+Each result is a separate VLF 3 SQLite file, with original record IDs.
+The existing registry and active VLF 2 files remain unchanged.
+Existing output files are never overwritten. Each dictionary is
+converted independently. A failed dictionary leaves no published file.
+
+## Storage
+
+- metadata: manifest, original manifest, TEI header, schema hash,
+  migration report, staging and validation flags.
+- entries: id, lemma, normalized, language, xml (TEI P5 entry).
+- source_records: exact original VLF 2 entry rows, including JSON
+  payload, plus converted/unresolved status. This is recovery and
+  provenance, not a second canonical lexical representation.
+- resources: original SHA-256-addressed BLOBs; every digest verified.
+- search_index: FTS5 derived from XML character content.
+
+Use standard entry/form/orth, gramGrp, sense/def, cit/quote, etym,
+xr/ref, figure/graphic and media. Resource URLs are relative
+resources/SHA256 identifiers resolved by the VLF container (not
+network URLs). Pronunciation and example audio associations are
+retained where the old payload declares them. Both thumbnail and
+full-size resources are retained. Source records preserve all
+original media metadata, alternate representations and unknown fields.
+
+Explicit Glossary section / WI_SOURCE markers can be recovered when
+they carry a quoted lexical headword. Unresolved records are retained
+but not indexed as lexical entries. Conjugation blocks separated by
+the known original UI marker are initially kept as TEI notes;
+full morphological decomposition and HTML inline fidelity require
+source-specific work. Unknown structures are not discarded: the
+original payload is retained verbatim.
+
+## Activation gates
+
+Do not register staged VLF 3 files in the current VLF 2 reader.
+Before activation, implement the XML reader and resource resolution,
+validate against the official schema and inspect representative
+entries for every dictionary family. Implement and test rollback.
+The staging converter is not a claim of complete TEI compliance or
+lossless semantic mapping; all original source rows remain available.
+
+Official guidelines: https://tei-c.org/guidelines/p5/
+Pinned version: https://tei-c.org/Vault/P5/4.12.0/doc/tei-p5-doc/en/html/

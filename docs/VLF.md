@@ -1,6 +1,6 @@
 # Verbum Lexical Format (VLF) — Specification
 
-Status: VLF version 2  
+Status: VLF version 2 (active runtime; see VLF3-TEI.md for staged TEI P5 conversion)  
 Container: SQLite 3  
 Default extension: .vlf  
 Character model: Unicode, JSON text encoded as UTF-8 by SQLite/Python  

@@ -1,0 +1,352 @@
+"""Non-destructive staging conversion from VLF 2 to TEI P5."""
+import hashlib
+import json
+import os
+import re
+import sqlite3
+import tempfile
+from contextlib import closing
+from pathlib import Path
+
+from lxml import etree as ET
+
+from .bgl import plain_text
+from .core import connect_read, normalize
+from .importers import _structure_legacy_definition
+from .taxonomy import category_for, display_name_override, language_tag
+
+NS = "http://www.tei-c.org/ns/1.0"
+XML = "http://www.w3.org/XML/1998/namespace"
+TEI_VERSION = "4.12.0"
+Q = lambda name: "{%s}%s" % (NS, name)
+_CONTROL = re.compile(r"[^\x09\x0a\x0d\x20-\ud7ff\ue000-\ufffd\U00010000-\U0010ffff]")
+_WI = re.compile(r'\$WI_SOURCE:\s*"([^"]+)"', re.I)
+_SECTION = re.compile(r"^###\s*Glossary section:", re.I)
+_CONJ = re.compile(r"Para conjuga(?:ç|c)(?:ã|a)o verbal clique aqui", re.I)
+_SHA = re.compile(r"[0-9a-f]{64}\Z")
+_NEW_SCHEMA = """
+CREATE TABLE entries(id INTEGER PRIMARY KEY,lemma TEXT NOT NULL,
+ normalized TEXT NOT NULL,language TEXT NOT NULL,xml TEXT NOT NULL);
+CREATE INDEX entries_normalized ON entries(normalized);
+CREATE VIRTUAL TABLE search_index USING fts5(lemma,body,tokenize='unicode61 remove_diacritics 0');
+"""
+
+
+def text(value):
+    return _CONTROL.sub("\ufffd", str(value))
+
+
+def node(parent, tag, value=None, **attrs):
+    element = ET.SubElement(parent, Q(tag), {k: text(v) for k, v in attrs.items()})
+    if value is not None:
+        element.text = text(value)
+    return element
+
+
+def strings(value):
+    if isinstance(value, str):
+        return [value] if value.strip() else []
+    if isinstance(value, (list, tuple)):
+        return [v for v in value if isinstance(v, str) and v.strip()]
+    return []
+
+
+def xml_string(element):
+    return ET.tostring(element, encoding="unicode")
+
+
+def recover_lemma(lemma, payload):
+    """Recover explicit source markers. Unresolved records remain in source_records."""
+    source = payload.get("descricao") or payload.get("definition") or ""
+    if _SECTION.match(lemma):
+        match = _WI.search(source) if isinstance(source, str) else None
+        if not match:
+            return None, payload
+        head = plain_text(match.group(1)).strip().lstrip("→ ").strip()
+        if not head:
+            return None, payload
+        payload = dict(payload, descricao=source[match.end():].strip())
+        return head, payload
+    if lemma.upper().startswith("$WI_SOURCE:"):
+        match = _WI.match(lemma)
+        if not match:
+            return None, payload
+        head = plain_text(match.group(1)).strip().lstrip("→ ").strip()
+        return head or None, payload
+    return lemma, payload
+
+
+def prepare_payload(payload):
+    """Recover the lexical text before the conjugation block, not its HTML UI."""
+    p = dict(payload)
+    description = p.get("descricao")
+    if not isinstance(description, str) or not description.strip():
+        description = None
+    if description:
+        split = _CONJ.split(description, maxsplit=1)
+        if len(split) == 2:
+            p["conjugation_text"] = split[1].strip()
+        # Reparse the lexical portion when the old importer flattened a
+        # conjugation into a sense. Original JSON is kept independently.
+        if len(split) == 2 or not p.get("senses"):
+            lexical = dict(p, definition=split[0].strip())
+            for k in ("senses", "legacy_tail", "legacy_entries", "definitions"):
+                lexical.pop(k, None)
+            p = _structure_legacy_definition(lexical)
+    elif not any(p.get(k) for k in ("senses", "definition", "definitions")):
+        original = p.get("definicao_html")
+        if isinstance(original, str):
+            p["definition"] = plain_text(original)
+    return p
+
+
+def tei_document(manifest):
+    doc = ET.Element(Q("TEI"), nsmap={None: NS})
+    header = node(doc, "teiHeader")
+    fd = node(header, "fileDesc")
+    ts = node(fd, "titleStmt")
+    node(ts, "title", manifest["title"])
+    for author in strings(manifest.get("author")):
+        node(ts, "author", author)
+    ps = node(fd, "publicationStmt")
+    node(ps, "p", "Local VLF conversion. Source license: " + str(manifest.get("license", "unspecified")))
+    sd = node(fd, "sourceDesc")
+    node(sd, "p", manifest.get("edition_title") or manifest["title"])
+    body = node(node(doc, "text"), "body")
+    return doc, header, body
+
+
+def entry_xml(entry_id, lemma, lang, payload, resource_mime):
+    p = prepare_payload(payload)
+    entry = ET.Element(Q("entry"), nsmap={None: NS})
+    entry.set("{%s}id" % XML, "e" + str(entry_id))
+    entry.set("{%s}lang" % XML, lang)
+    form = node(entry, "form", type="lemma")
+    node(form, "orth", lemma)
+    for syllable in strings(p.get("syllabification") or p.get("syllables") or p.get("silabacao")):
+        node(form, "hyph", syllable)
+    for pronunciation in strings(p.get("phonetics") or p.get("phonetic") or p.get("pronunciation")):
+        node(form, "pron", pronunciation)
+    for variant in strings(p.get("variants")):
+        node(node(entry, "form", type="variant"), "orth", variant)
+    grammar = p.get("grammar")
+    if isinstance(grammar, dict):
+        group = node(entry, "gramGrp")
+        for key, tag in (("pos", "pos"), ("gender", "gen"), ("number", "number")):
+            for value in strings(grammar.get(key)):
+                node(group, tag, value)
+        for value in strings(grammar.get("notes")):
+            node(group, "gram", value, type="note")
+        if not len(group):
+            entry.remove(group)
+    for value in strings(p.get("etymology")):
+        node(entry, "etym", value)
+    if isinstance(p.get("homograph"), int):
+        entry.set("n", str(p["homograph"]))
+    refs = p.get("media", [])
+    if not isinstance(refs, list):
+        refs = []
+    used = set()
+    referenced = set()
+
+    def resource(parent, index, *, picture=False, fullsize=False):
+        if not isinstance(index, int) or not 0 <= index < len(refs):
+            return
+        ref = refs[index]
+        if not isinstance(ref, dict):
+            return
+        key = "fullsize_sha256" if fullsize else "sha256"
+        digest = ref.get(key)
+        if not isinstance(digest, str) or not _SHA.fullmatch(digest):
+            node(parent, "note", str(ref.get("name") or "Resource") + ": not embedded", type="unavailable-resource")
+            return
+        mime = resource_mime.get(digest)
+        if not mime:
+            raise ValueError("Referenced resource absent: " + digest)
+        tag = "graphic" if mime.startswith("image/") else "media"
+        if picture and tag != "graphic":
+            raise ValueError("Image reference has non-image MIME: " + digest)
+        node(parent, tag, url="resources/" + digest, mimeType=mime)
+        referenced.add(digest)
+
+    def audio_indices(parent, indices):
+        if not isinstance(indices, list):
+            return
+        for index in indices:
+            if isinstance(index, int) and 0 <= index < len(refs) and isinstance(refs[index], dict) and refs[index].get("type") == "audio":
+                resource(parent, index)
+                used.add(index)
+
+    indices = p.get("pronunciation_indices")
+    if not isinstance(indices, list):
+        indices = [i for i, ref in enumerate(refs) if isinstance(ref, dict) and ref.get("archive") in ("gb_hwd_pron", "us_hwd_pron")]
+    for index in indices:
+        if not isinstance(index, int) or not 0 <= index < len(refs) or not isinstance(refs[index], dict):
+            continue
+        pron = node(form, "pron")
+        archive = refs[index].get("archive")
+        if archive in ("gb_hwd_pron", "us_hwd_pron"):
+            pron.set("{%s}lang" % XML, "en-GB" if archive == "gb_hwd_pron" else "en-US")
+        audio_indices(pron, [index])
+
+    def examples(parent, details, fallback):
+        if not isinstance(details, list):
+            details = [{"text": x} for x in strings(fallback)]
+        for example in details:
+            if not isinstance(example, dict) or not strings(example.get("text")):
+                continue
+            cit = node(parent, "cit", type="example")
+            node(cit, "quote", example["text"])
+            audio_indices(cit, example.get("audio_indices"))
+
+    def relationships(parent, data):
+        for kind in ("synonyms", "antonyms", "references", "legacy_entries"):
+            for target in strings(data.get(kind)):
+                node(node(parent, "xr", type=kind), "ref", target)
+        for target in strings(data.get("translations")):
+            node(node(parent, "cit", type="translation"), "quote", target)
+
+    senses = p.get("senses")
+    if not isinstance(senses, list) or not any(isinstance(x, dict) for x in senses):
+        senses = [p]
+    for i, sense in enumerate(senses, 1):
+        if not isinstance(sense, dict):
+            continue
+        se = node(entry, "sense", n=sense.get("index", i))
+        for value in strings(sense.get("definition")) + strings(sense.get("definitions")):
+            node(se, "def", value)
+        examples(se, sense.get("example_details"), sense.get("examples"))
+        relationships(se, sense)
+        for value in strings(sense.get("notes")):
+            node(se, "note", value)
+        if not len(se):
+            entry.remove(se)
+    if senses != [p]:
+        relationships(entry, p)
+        examples(entry, p.get("unassigned_examples"), None)
+    if p.get("regency"):
+        reg = p["regency"]
+        group = node(entry, "gramGrp")
+        if isinstance(reg, dict):
+            for key, value in reg.items():
+                for construction in strings(value):
+                    node(group, "gram", construction, type="construction", n=key)
+        else:
+            for construction in strings(reg):
+                node(group, "gram", construction, type="construction")
+        if not len(group):
+            entry.remove(group)
+    for value in strings(p.get("conjugation_text")):
+        node(entry, "note", value, type="conjugation")
+    for value in strings(p.get("legacy_tail")):
+        node(entry, "dictScrap", value)
+    for index, ref in enumerate(refs):
+        if not isinstance(ref, dict) or index in used:
+            continue
+        if ref.get("type") == "image":
+            figure = node(entry, "figure")
+            resource(figure, index, picture=True)
+            if ref.get("fullsize_sha256"):
+                resource(figure, index, picture=True, fullsize=True)
+        else:
+            resource(node(entry, "note", type="resource"), index)
+    return entry, referenced
+
+
+def convert_dictionary(registry, identifier, output, schema=None):
+    """Create a separate staged VLF 3. Never change the active registry."""
+    manifest, source = registry.dictionary(identifier)
+    output = Path(output).expanduser().resolve()
+    output.mkdir(parents=True, exist_ok=True)
+    target = output / (manifest["slug"] + ".vlf")
+    if target.exists():
+        raise ValueError("Output already exists: " + str(target))
+    validator = None
+    schema_hash = None
+    if schema:
+        parser = ET.XMLParser(resolve_entities=False, no_network=True, load_dtd=False)
+        schema_path = Path(schema)
+        validator = ET.RelaxNG(ET.parse(str(schema_path), parser))
+        schema_hash = hashlib.sha256(schema_path.read_bytes()).hexdigest()
+    fd, temp_name = tempfile.mkstemp(dir=output, suffix=".tmp")
+    os.close(fd)
+    temp = Path(temp_name)
+    converted = unresolved = resources = 0
+    try:
+        with closing(connect_read(source)) as src, closing(sqlite3.connect(temp)) as dst:
+            if src.execute("PRAGMA user_version").fetchone()[0] != 2:
+                raise ValueError("Expected VLF 2: " + str(source))
+            src.backup(dst)
+            dst.executescript("""
+                ALTER TABLE entries RENAME TO source_records;
+                ALTER TABLE source_records ADD COLUMN status TEXT NOT NULL DEFAULT 'pending';
+                DROP INDEX entries_normalized;
+                DROP TABLE search_index;
+            """ + _NEW_SCHEMA)
+            resource_mime = {}
+            for digest, mime, content in dst.execute("SELECT sha256,mime,content FROM resources"):
+                if hashlib.sha256(content).hexdigest() != digest:
+                    raise ValueError("Corrupt resource: " + digest)
+                resource_mime[digest] = mime
+                resources += 1
+            doc, header, body = tei_document(manifest)
+            langs = language_tag(manifest)[1:-1].split("-")
+            for rowid, lemma, lang, raw in dst.execute(
+                "SELECT id,lemma,language,payload FROM source_records ORDER BY id"
+            ):
+                payload = json.loads(raw)
+                head, p = recover_lemma(lemma, payload)
+                if not head:
+                    dst.execute("UPDATE source_records SET status='unresolved' WHERE id=?", (rowid,))
+                    unresolved += 1
+                    continue
+                if lang in ("und", "mul") and langs[0] not in ("und", "mul"):
+                    lang = langs[0]
+                entry, _ = entry_xml(rowid, head, lang, p, resource_mime)
+                if validator is not None:
+                    body.append(entry)
+                    if not validator.validate(doc):
+                        raise ValueError("TEI validation failed for " + repr(head) + ": " + str(validator.error_log.last_error))
+                    body.remove(entry)
+                dst.execute("INSERT INTO entries VALUES (?,?,?,?,?)", (rowid, head, normalize(head), lang, xml_string(entry)))
+                dst.execute("INSERT INTO search_index(rowid,lemma,body) VALUES (?,?,?)",
+                            (rowid, head, " ".join(entry.itertext())))
+                dst.execute("UPDATE source_records SET status='converted' WHERE id=?", (rowid,))
+                converted += 1
+            total = dst.execute("SELECT count(*) FROM source_records").fetchone()[0]
+            if converted + unresolved != total:
+                raise ValueError("Source record count mismatch")
+            if converted != dst.execute("SELECT count(*) FROM entries").fetchone()[0]:
+                raise ValueError("Entry count mismatch")
+            m = dict(manifest, format_version=3, tei_version=TEI_VERSION,
+                     lexicographic_category=category_for(manifest),
+                     display_name=display_name_override(manifest) or manifest.get("display_name") or manifest["title"],
+                     staging=True, validation="relaxng-per-entry" if validator is not None else "not-validated")
+            data = {"source_manifest": json.dumps(manifest, ensure_ascii=False),
+                    "manifest": json.dumps(m, ensure_ascii=False),
+                    "tei_header": xml_string(header),
+                    "tei_schema_sha256": schema_hash or "",
+                    "migration_report": json.dumps({"converted": converted, "unresolved": unresolved, "resources": resources})}
+            dst.executemany("INSERT OR REPLACE INTO metadata VALUES (?,?)", data.items())
+            dst.execute("PRAGMA user_version=3")
+            dst.commit()
+            if dst.execute("PRAGMA integrity_check").fetchone()[0] != "ok":
+                raise ValueError("VLF 3 integrity check failed")
+        os.link(temp, target)
+    finally:
+        temp.unlink(missing_ok=True)
+    return {"dictionary": manifest["slug"], "path": str(target), "converted": converted,
+            "unresolved": unresolved, "resources": resources, "activated": False,
+            "validation": "relaxng-per-entry" if validator is not None else "not-validated"}
+
+
+def convert_collection(registry, output, schema=None, dictionary=None):
+    """Keep independent results so one malformed dictionary cannot erase the others."""
+    identifiers = [dictionary] if dictionary else [m["slug"] for m in registry.list()]
+    results = []
+    for ident in identifiers:
+        try:
+            results.append(convert_dictionary(registry, ident, output, schema))
+        except (ValueError, OSError, sqlite3.Error, ET.LxmlError) as exc:
+            results.append({"dictionary": ident, "error": str(exc), "activated": False})
+    return results

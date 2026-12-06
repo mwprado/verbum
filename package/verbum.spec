@@ -6,7 +6,7 @@
 
 Name:           verbum
 Version:        0.5.0
-Release:        71%{?dist}
+Release:        72%{?dist}
 Summary:        Multilingual dictionary and lexical service for GNOME
 
 License:        MIT AND GPL-3.0-or-later
@@ -124,7 +124,7 @@ update-mime-database mime-check
 
 %files
 %license LICENSE LICENSES/GPL-3.0-or-later.txt
-%doc docs/VERBUM.md docs/VLF.md docs/INTERFACE.md
+%doc docs/VERBUM.md docs/VLF.md docs/INTERFACE.md docs/VLF3-TEI.md
 %{_bindir}/verbum
 %{_bindir}/verbum-ldoce5-export
 %{_bindir}/verbum-ldoce5-media
@@ -137,6 +137,12 @@ update-mime-database mime-check
 %{_datadir}/metainfo/%{appid}.metainfo.xml
 
 %changelog
+* Sun Dec 06 2026 Moacyr Prado - 0.5.0-72
+- Stage VLF 2 to TEI P5 conversions using convert-tei
+- Preserve all source records and embedded media; recover explicit legacy headword markers
+- Document VLF 3 staging and optional Relax NG validation
+- Leave the active VLF 2 registry and runtime unchanged
+
 * Sun Dec 06 2026 Moacyr Prado - 0.5.0-71
 - Resolve known legacy dictionary titles with generic general/und metadata
 - Correct Luft, phonetic, bilingual, names and historical general dictionary placement
