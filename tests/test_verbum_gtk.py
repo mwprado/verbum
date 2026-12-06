@@ -31,7 +31,10 @@ class GtkTests(unittest.TestCase):
             self.assertIs(win.language.get_next_sibling(), win.kind)
             self.assertIs(win.header.get_title_widget(), win.content_title)
             self.assertIs(win.search.get_parent(), win.search_bar)
-            self.assertEqual(win.app_icon.get_pixel_size(), 32)
+            from gi.repository import Adw
+            self.assertIsInstance(win.sidebar_title, Adw.WindowTitle)
+            self.assertEqual(win.sidebar_title.get_title(), "Verbum")
+            self.assertIs(win.sidebar.get_first_child().get_title_widget(), win.sidebar_title)
             self.assertIs(win.pane.get_start_child(), win.sidebar)
             self.assertEqual(len(win.remove_buttons), 1)
             win.preferences.hide()

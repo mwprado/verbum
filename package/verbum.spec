@@ -6,7 +6,7 @@
 
 Name:           verbum
 Version:        0.5.0
-Release:        67%{?dist}
+Release:        68%{?dist}
 Summary:        Multilingual dictionary and lexical service for GNOME
 
 License:        MIT AND GPL-3.0-or-later
@@ -137,6 +137,11 @@ update-mime-database mime-check
 %{_datadir}/metainfo/%{appid}.metainfo.xml
 
 %changelog
+* Sun Dec 06 2026 Moacyr Prado - 0.5.0-68
+- Use a native Adw.WindowTitle in the sidebar header without an application icon
+- Preserve the installed application icon and dictionary navigation icons
+- Update interface documentation and GTK header regression test
+
 * Sun Dec 06 2026 Moacyr Prado - 0.5.0-67
 - Fix GTK4 previous-sibling API and automatic entry rendering
 - Open selected dictionaries immediately and preserve the search query
