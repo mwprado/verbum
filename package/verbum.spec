@@ -6,7 +6,7 @@
 
 Name:           verbum
 Version:        0.5.0
-Release:        77%{?dist}
+Release:        78%{?dist}
 Summary:        Multilingual dictionary and lexical service for GNOME
 
 License:        MIT AND GPL-3.0-or-later
@@ -137,6 +137,11 @@ update-mime-database mime-check
 %{_datadir}/metainfo/%{appid}.metainfo.xml
 
 %changelog
+* Sun Dec 06 2026 Moacyr Prado - 0.5.0-78
+- Interpret Houaiss Apple DictionaryService XML instead of flattened record dumps.
+- Preserve source provenance, lexical class and usage notes in TEI.
+- Add non-destructive repair of existing Houaiss VLF3 and rebuild corrected FTS rows.
+
 * Sun Dec 06 2026 Moacyr Prado - 0.5.0-77
 - Make configured compiled dictionary folders the authoritative active library.
 - Read VLF 3 TEI P5 and VLF 2 in place without consulting legacy managed files.

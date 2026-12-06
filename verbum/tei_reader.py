@@ -82,6 +82,9 @@ def entry_view(raw):
             for quote in cit.findall(Q("quote")):
                 result.append({"text": content(quote), "audio_indices": audio(cit, "exa_pron")})
         return result
+    def notes(parent):
+        return [("Uso: " if e.get("type") == "usage" else "") + content(e)
+                for e in parent.findall(Q("note")) if content(e)]
     def related(parent):
         return texts(parent, Q("xr") + "/" + Q("ref"))
     def translations(parent):
@@ -94,7 +97,7 @@ def entry_view(raw):
         out["senses"].append({"index": index, "definitions": definitions,
                               "example_details": examples(sense),
                               "regency_labels": labels,
-                              "notes": texts(sense, Q("note"))})
+                              "notes": notes(sense)})
     out["definitions"] = texts(root, Q("def")) + translations(root)
     out["unassigned_examples"] = examples(root)
     out["example_details"] = out["unassigned_examples"]
@@ -102,7 +105,7 @@ def entry_view(raw):
     for sense in root.findall(Q("sense")):
         out["legacy_entries"].extend(related(sense))
     out["etymology"] = "\n".join(texts(root, Q("etym")))
-    out["notes"] = texts(root, Q("note")) + texts(root, Q("dictScrap"))
+    out["notes"] = notes(root) + texts(root, Q("dictScrap"))
     for figure in root.iter(Q("figure")):
         graphics = [e for e in figure.findall(Q("graphic")) if RESOURCE.fullmatch(e.get("url", "")) and e.get("mimeType", "").startswith("image/")]
         if graphics:

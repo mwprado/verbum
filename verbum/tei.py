@@ -83,6 +83,12 @@ def recover_lemma(lemma, payload):
 def prepare_payload(payload):
     """Recover the lexical text before the conjugation block, not its HTML UI."""
     p = dict(payload)
+    from .houaiss import structure_apple
+    # Old VLF2 records contain the original Apple fields alongside the
+    # flattened definition. Prefer those fields, never the flattened dump.
+    apple = structure_apple(p, p.get("lemma", "") or p.get("titulo", ""))
+    if apple is not None:
+        return apple
     description = p.get("descricao")
     if not isinstance(description, str) or not description.strip():
         description = None
@@ -239,9 +245,13 @@ def entry_xml(entry_id, lemma, lang, payload, resource_mime):
         relationships(se, sense)
         for value in strings(sense.get("notes")):
             node(se, "note", value)
+        for value in strings(sense.get("usage_notes")):
+            node(se, "note", value, type="usage")
         if not len(se):
             entry.remove(se)
     if senses != [p]:
+        for value in strings(p.get("usage_notes")):
+            node(entry, "note", value, type="usage")
         relationships(entry, p)
         examples(entry, p.get("unassigned_examples"), None)
     regency_group(entry, p.get("regency"))

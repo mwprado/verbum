@@ -36,6 +36,9 @@ def main(argv=None):
         folder.add_argument("directory")
     sub.add_parser("folders", help="List registered compiled VLF folders")
     sub.add_parser("active-paths", help="Show the actual VLF files used for reading")
+    repair = sub.add_parser("repair-houaiss", help="Rebuild Apple lexical XML from preserved Houaiss VLF3 source records")
+    repair.add_argument("--output", required=True, type=Path)
+    repair.add_argument("--dictionary", default="pt-br-houaiss-general")
     tei = sub.add_parser("convert-tei", help="Stage VLF 3 TEI P5 conversions without activating them")
     tei.add_argument("--output", required=True, type=Path)
     tei.add_argument("--dictionary", help="Convert one dictionary by slug or UUID; default: all installed")
@@ -80,6 +83,9 @@ def main(argv=None):
             result = registry.folders()
         elif args.command == "active-paths":
             result = registry.active_paths()
+        elif args.command == "repair-houaiss":
+            from .houaiss_repair import repair_houaiss
+            result = repair_houaiss(registry, args.output, args.dictionary)
         elif args.command == "convert-tei":
             from .tei import convert_collection
             result = convert_collection(registry, args.output, args.schema, args.dictionary, args.source)

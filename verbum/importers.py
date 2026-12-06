@@ -612,6 +612,15 @@ def _clean_legacy_lemma(value):
 def _legacy_entry(record, lemma=None):
     if isinstance(record, dict):
         entry = _json_safe_legacy(record)
+        from .houaiss import is_apple_record, structure_apple
+        if is_apple_record(entry):
+            head = entry.get("titulo") or lemma
+            if not isinstance(head, str) or not head.strip():
+                raise ValueError("Registro Apple sem lema.")
+            head = head.strip()
+            structured = structure_apple(entry, head)
+            structured["source"] = {"format": "apple-dictionaryservice", "record": entry}
+            return structured
         candidate = (
             entry.get("lema_original")
             or entry.get("lemma") or entry.get("headword") or entry.get("word")
@@ -671,6 +680,9 @@ def _looks_like_legacy_entry(value):
     """Distinguish one entry object from a top-level {lemma: record} map."""
     if not isinstance(value, dict):
         return False
+    from .houaiss import is_apple_record
+    if is_apple_record(value):
+        return True
     lemma_keys = ("lemma", "headword", "word", "termo", "verbete", "palavra")
     for key in lemma_keys:
         candidate = value.get(key)
