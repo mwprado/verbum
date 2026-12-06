@@ -16,7 +16,8 @@ class GtkTests(unittest.TestCase):
             win = Window(app, app.registry)
             self.assertIsNotNone(win.dictionary.get_row_at_index(0))
             self.assertIsNone(win.dictionary.get_row_at_index(1))
-            self.assertEqual(win.language.get_model().get_n_items(), 2)
+            self.assertEqual(win.dictionary.get_row_at_index(0).category, "general")
+            self.assertEqual(win.dictionary.get_row_at_index(0).language_tag, "[en]")
             hit = app.registry.search("sample", dictionary="en-demo-general")[0]
             row = Gtk.ListBoxRow()
             row.hit = hit
@@ -27,8 +28,9 @@ class GtkTests(unittest.TestCase):
             self.assertEqual(win.detail.get_first_child().get_first_child().get_text(), "sample")
             win.show_preferences()
             self.assertEqual(win.preferences_page.get_title(), "Dicionários")
-            self.assertIs(win.filters.get_first_child(), win.language)
-            self.assertIs(win.language.get_next_sibling(), win.kind)
+            self.assertFalse(hasattr(win, "filters"))
+            self.assertFalse(hasattr(win, "language"))
+            self.assertFalse(hasattr(win, "kind"))
             self.assertIs(win.header.get_title_widget(), win.search)
             self.assertTrue(win.search.get_visible())
             self.assertFalse(win.search_bar.get_visible())
@@ -145,6 +147,50 @@ class GtkTests(unittest.TestCase):
                 win.run_search_now()
                 self.assertTrue(win.browse_controls.get_visible())
                 self.assertEqual(win.results.get_selected_row().hit["entry"]["lemma"], "casa")
+            finally:
+                win.on_close()
+                win.destroy()
+
+    def test_fixed_lexicographic_sections_and_global_search(self):
+        from verbum.gtk import Application, Window
+        with tempfile.TemporaryDirectory() as root:
+            app = Application(root)
+            app.set_application_id("io.github.mwprado.Verbum.TestTaxonomy")
+            self.assertTrue(app.register(None))
+            for title, origin, language, function, languages in (
+                ("Longman", "longman", "en", "learner", []),
+                ("Áureo", "aureo", "pt-br", "general", []),
+                ("Rocha Pombo", "rocha", "pt-br", "synonyms", []),
+                ("Luft", "luft", "pt-br", "regency", []),
+                ("Trilíngue", "tri", "pt-br", "bilingual", ["en", "fr"]),
+                ("Fonte", "source", "und", "unknown", []),
+            ):
+                app.registry.import_entries(
+                    dict(title=title, origin=origin, language=language, function=function,
+                         languages=languages, license="CC0"),
+                    [{"lemma":"casa", "definition":title}])
+            win = Window(app, app.registry)
+            try:
+                win.work = lambda fn, done: done(fn(), None)
+                win.dictionary.invalidate_headers()
+                rows = [win.dictionary.get_row_at_index(i) for i in range(6)]
+                self.assertEqual([r.category for r in rows],
+                                 ["general", "general", "synonyms", "regency", "bilingual", "other"])
+                self.assertEqual([r.language_tag for r in rows],
+                                 ["[pt]", "[en]", "[pt]", "[pt]", "[pt-en-fr]", "[und]"])
+                self.assertEqual(rows[0].title_text, "Áureo")
+                self.assertEqual(rows[0].get_header().get_text(), "Significados e acepções")
+                self.assertIsNone(rows[1].get_header())
+                self.assertEqual(rows[2].get_header().get_text(), "Sinônimos e antônimos")
+                self.assertIsNone(win.dictionary.get_row_at_index(6))
+                win.dictionary.select_row(rows[3])
+                win.refresh_dictionaries()
+                self.assertEqual(win.selected_dictionary(), rows[3].slug)
+                win.search.set_text("casa")
+                win.scope_all.set_active(True)
+                win.run_search_now()
+                self.assertEqual(len({win.results.get_row_at_index(i).hit["dictionary"]
+                                      for i in range(6)}), 6)
             finally:
                 win.on_close()
                 win.destroy()

@@ -8,6 +8,25 @@ pesquisa permanece visível diretamente no cabeçalho principal, como
 no Nautilus. O seletor de escopo ocupa uma segunda linha somente
 durante a pesquisa. A fonte atual aparece no título da lista.
 
+## Barra lateral lexicográfica
+
+Seções fixas de Gtk.ListBox, sem recolhimento e sem seletores de idioma
+ou tipo. Somente categorias com obras instaladas são exibidas. Dentro
+de cada seção, os nomes são ordenados alfabeticamente, sem distinção
+de acento ou caixa. Cada obra aparece uma vez, conforme sua finalidade
+principal declarada. Obras de aprendizagem pertencem a Significados
+e acepções, independentemente de público ou língua.
+
+Ordem: Significados e acepções; Sinônimos e antônimos; Regência;
+Ortográficos; Fonéticos e ortoépicos; Etimológicos; Bilíngues e
+multilíngues; Fraseológicos; Terminológicos; Ideológicos e analógicos.
+Funções não reconhecidas permanecem acessíveis em Outros dicionários.
+
+Os idiomas aparecem como [pt], [en], [pt-en-fr], derivados de language
+e languages, com variantes regionais reduzidas ao código base e sem
+duplicatas. Metadados insuficientes mantêm [und] ou [mul], sem inferir
+línguas. Os códigos, slugs e manifests originais do VLF são preservados.
+
 ## Modo livro
 
 Com a consulta vazia, abre-se o dicionário selecionado em ordem de índice.
@@ -19,8 +38,8 @@ A posição de leitura é guardada por dicionário durante a sessão.
 ## Modo busca
 
 Ao digitar, a lista muda para resultados por relevância e exibe o seletor
-dicionário atual / Todos os dicionários. Os filtros de idioma e tipo
-continuam válidos. O índice alfabético é ocultado, mas Anterior/Próximo
+dicionário atual / Todos os dicionários. O escopo global abrange todas
+as obras instaladas. O índice alfabético é ocultado, mas Anterior/Próximo
 permanecem e percorrem os resultados. Limpar a consulta restaura a
 posição de leitura. Ctrl+F focaliza o campo. Cada resultado global
 identifica a sua fonte. O conteúdo lexical não é fundido.

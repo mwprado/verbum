@@ -6,7 +6,7 @@
 
 Name:           verbum
 Version:        0.5.0
-Release:        69%{?dist}
+Release:        70%{?dist}
 Summary:        Multilingual dictionary and lexical service for GNOME
 
 License:        MIT AND GPL-3.0-or-later
@@ -137,6 +137,13 @@ update-mime-database mime-check
 %{_datadir}/metainfo/%{appid}.metainfo.xml
 
 %changelog
+* Sun Dec 06 2026 Moacyr Prado - 0.5.0-70
+- Organize dictionaries in fixed lexicographic sections with native GTK list headers
+- Group learner and general dictionaries by their shared primary purpose
+- Show language codes alongside dictionary names and remove language/type selectors
+- Preserve global search across all installed dictionaries
+- Add taxonomy and GTK regression tests without changing VLF identities
+
 * Sun Dec 06 2026 Moacyr Prado - 0.5.0-69
 - Place the permanent search entry directly in the native header bar
 - Show the search scope row only while a query is active

@@ -16,6 +16,7 @@ from .catalog import catalog_list
 from .importers import IMPORT_FORMATS, import_dictionary
 from .media import get_media
 from .result_labels import result_labels
+from .taxonomy import CATEGORIES, CATEGORY_NAMES, category_for, language_tag, alphabetical_key
 
 APP_ID = "io.github.mwprado.Verbum"
 
@@ -99,7 +100,12 @@ class Window(Adw.ApplicationWindow):
             .verbum-grammar, .verbum-example { font-style: italic; }
             .verbum-sense-number { color: @accent_color; font-weight: 700; }
             .dictionary-icon-general { color: @accent_color; }
-            .dictionary-icon-learner { color: #26a269; }
+            .dictionary-section { font-weight: 600; }
+            .dictionary-icon-bilingual { color: #26a269; }
+            .dictionary-icon-etymological { color: #813d9c; }
+            .dictionary-icon-phraseological { color: #1c71d8; }
+            .dictionary-icon-terminological { color: #2ec27e; }
+            .dictionary-icon-ideological { color: #c64600; }
             .dictionary-icon-orthographic { color: #9141ac; }
             .dictionary-icon-regency { color: #986a44; }
             .dictionary-icon-synonyms { color: #b5830b; }
@@ -131,7 +137,7 @@ class Window(Adw.ApplicationWindow):
         self.history = []
         self.history_position = -1
         self.restoring_history = False
-        self.refreshing_filters = False
+        self.refreshing_sidebar = False
         self.browse_current_hit = None
         self.browse_current_index = None
         self.browse_positions = {}
@@ -141,7 +147,7 @@ class Window(Adw.ApplicationWindow):
         self.rendering_hits = False
         self.pane = Gtk.Paned(
             orientation=Gtk.Orientation.HORIZONTAL,
-            position=220,
+            position=280,
             vexpand=True,
             hexpand=True,
         )
@@ -149,7 +155,7 @@ class Window(Adw.ApplicationWindow):
         left = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         self.sidebar = left
         left.add_css_class("sidebar")
-        left.set_size_request(180, -1)
+        left.set_size_request(240, -1)
         self.pane.set_start_child(left)
         self.pane.set_resize_start_child(False)
         self.pane.set_shrink_start_child(False)
@@ -158,14 +164,9 @@ class Window(Adw.ApplicationWindow):
         self.sidebar_title = Adw.WindowTitle(title="Verbum")
         sidebar_header.set_title_widget(self.sidebar_title)
         left.append(sidebar_header)
-        heading = label("Dicionários", "heading")
-        heading.set_selectable(False)
-        heading.set_margin_start(16)
-        heading.set_margin_top(12)
-        heading.set_margin_bottom(6)
-        left.append(heading)
         self.dictionary = Gtk.ListBox(selection_mode=Gtk.SelectionMode.SINGLE)
         self.dictionary.add_css_class("navigation-sidebar")
+        self.dictionary.set_header_func(self.dictionary_section_header)
         self.dictionary.connect("row-selected", self.on_dictionary_selected)
         sc = scroll(self.dictionary)
         sc.set_vexpand(True)
@@ -241,16 +242,6 @@ class Window(Adw.ApplicationWindow):
         self.sidebar.connect("notify::visible", lambda *_:
                              self.compact_menu.set_visible(not self.sidebar.get_visible()))
         right.append(header)
-        self.filters = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6,
-                               margin_start=12, margin_end=12, margin_top=8, margin_bottom=8)
-        self.language = Gtk.DropDown()
-        self.language.set_tooltip_text("Idioma dos dicionários")
-        self.kind = Gtk.DropDown()
-        self.kind.set_tooltip_text("Tipo de dicionário")
-        self.filters.append(self.language)
-        self.filters.append(self.kind)
-        left.insert_child_after(self.filters, heading)
-
         # Search is always in the native header bar.  Only the scope row
         # occupies a second line when a query is active.
         self.search_bar = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8,
@@ -359,8 +350,6 @@ class Window(Adw.ApplicationWindow):
         ))
         self.add_controller(shortcuts)
         self.search.connect("changed", self.schedule_search)
-        self.language.connect("notify::selected", self.on_filter_changed)
-        self.kind.connect("notify::selected", self.on_filter_changed)
         self.search.connect("activate", lambda *_: self.run_search_now())
         self.refresh_dictionaries()
         self.show_empty()
@@ -376,72 +365,80 @@ class Window(Adw.ApplicationWindow):
         page = Adw.StatusPage(icon_name="system-search-symbolic", title=title, description=description)
         self.detail.append(page)
 
-    LANGUAGE_NAMES = {"en":"Inglês", "pt":"Português", "pt-br":"Português (Brasil)",
-                      "pt-pt":"Português (Portugal)", "es":"Espanhol", "fr":"Francês",
-                      "it":"Italiano", "de":"Alemão", "la":"Latim", "tupi":"Tupi"}
-    KIND_NAMES = {"general":"Definições", "learner":"Aprendizagem", "orthographic":"Ortográficos",
-                  "synonyms":"Sinônimos e antônimos", "bilingual":"Bilíngues",
-                  "etymological":"Etimológicos", "regency":"Regência", "phonetic":"Fonéticos",
-                  "encyclopedic":"Enciclopédicos"}
-
-    def filter_value(self, widget, keys):
-        index = widget.get_selected()
-        return keys[index] if index < len(keys) else None
-
     def selected_dictionary(self):
         row = self.dictionary.get_selected_row()
         return getattr(row, "slug", None)
 
+    @staticmethod
+    def dictionary_section_header(row, before, *_):
+        """Native fixed ListBox headers; they are not selectable rows."""
+        if before is not None and before.category == row.category:
+            row.set_header(None)
+            return
+        heading = Gtk.Label(label=CATEGORY_NAMES[row.category], xalign=0,
+                            wrap=True, margin_start=12, margin_end=8,
+                            margin_top=14, margin_bottom=5)
+        heading.add_css_class("dim-label")
+        heading.add_css_class("dictionary-section")
+        row.set_header(heading)
+
+    @staticmethod
+    def dictionary_title(manifest):
+        source_name, edition_title = dictionary_identity(manifest)
+        title = source_name or manifest["title"]
+        if manifest["origin"] == "luft":
+            description = (edition_title or manifest["title"]).casefold()
+            if "nominal" in description:
+                title = "Luft — Nominal"
+            elif "verbal" in description:
+                title = "Luft — Verbal"
+        return title
+
     def refresh_dictionaries(self):
-        old_language = self.filter_value(self.language, getattr(self, "language_keys", []))
-        old_kind = self.filter_value(self.kind, getattr(self, "kind_keys", []))
         old_dictionary = self.selected_dictionary()
         self.manifests = self.registry.list()
-        self.refreshing_filters = True
-        self.language_keys = [None] + sorted({v for m in self.manifests for v in [m["language"], *m.get("languages", [])]})
-        self.kind_keys = [None] + sorted({v for m in self.manifests for v in [m["function"], *m.get("functions", [])]})
-        self.language.set_model(Gtk.StringList.new(["Todos os idiomas"] + [self.LANGUAGE_NAMES.get(v,v) for v in self.language_keys[1:]]))
-        self.kind.set_model(Gtk.StringList.new(["Todos os tipos"] + [self.KIND_NAMES.get(v,v) for v in self.kind_keys[1:]]))
-        self.language.set_selected(self.language_keys.index(old_language) if old_language in self.language_keys else 0)
-        self.kind.set_selected(self.kind_keys.index(old_kind) if old_kind in self.kind_keys else 0)
-        self.refreshing_filters = False
         self.populate_sidebar(old_dictionary)
 
     def populate_sidebar(self, preferred=None):
-        language = self.filter_value(self.language, self.language_keys)
-        kind = self.filter_value(self.kind, self.kind_keys)
-        self.refreshing_filters = True
-        clear(self.dictionary)
-        selected = None
-        for m in self.registry.list(language=language, function=kind):
-            row = Gtk.ListBoxRow()
-            row.slug = m["slug"]
-            box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8,
-                          margin_start=12, margin_end=12, margin_top=8, margin_bottom=8)
-            icon = Gtk.Image.new_from_icon_name("x-office-address-book-symbolic")
-            icon.add_css_class("dictionary-icon-" + m["function"])
-            box.append(icon)
-            source_name, edition_title = dictionary_identity(m)
-            title_text = source_name or m["title"]
-            if m["origin"] == "luft" and edition_title:
-                title_text = "Luft — Nominal" if "nominal" in edition_title.casefold() else "Luft — Verbal"
-            row.title_text = title_text
-            box.append(Gtk.Label(label=title_text, xalign=0, ellipsize=Pango.EllipsizeMode.END))
-            row.set_tooltip_text(edition_title or m["title"])
-            row.set_child(box)
-            self.dictionary.append(row)
-            if row.slug == preferred:
-                selected = row
-        self.dictionary.select_row(selected or self.dictionary.get_row_at_index(0))
-        self.refreshing_filters = False
+        order = {key: index for index, (key, _) in enumerate(CATEGORIES)}
+        manifests = sorted(self.manifests, key=lambda m: (
+            order[category_for(m)], alphabetical_key(self.dictionary_title(m)), m["slug"]))
+        self.refreshing_sidebar = True
+        try:
+            clear(self.dictionary)
+            selected = None
+            for m in manifests:
+                row = Gtk.ListBoxRow()
+                row.slug = m["slug"]
+                row.category = category_for(m)
+                row.title_text = self.dictionary_title(m)
+                row.language_tag = language_tag(m)
+                box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8,
+                              margin_start=12, margin_end=12, margin_top=7, margin_bottom=7)
+                icon = Gtk.Image.new_from_icon_name("x-office-address-book-symbolic")
+                icon.add_css_class("dictionary-icon-" + row.category)
+                box.append(icon)
+                name = Gtk.Label(label=row.title_text, xalign=0, hexpand=True,
+                                 ellipsize=Pango.EllipsizeMode.END)
+                box.append(name)
+                language = Gtk.Label(label=row.language_tag, xalign=1)
+                language.add_css_class("dim-label")
+                language.add_css_class("caption")
+                box.append(language)
+                _, edition_title = dictionary_identity(m)
+                row.set_tooltip_text((edition_title or m["title"]) + " " + row.language_tag)
+                row.set_child(box)
+                self.dictionary.append(row)
+                if row.slug == preferred:
+                    selected = row
+            self.dictionary.select_row(selected or self.dictionary.get_row_at_index(0))
+        finally:
+            self.refreshing_sidebar = False
+        self.dictionary.invalidate_headers()
         self.schedule_search()
 
-    def on_filter_changed(self, *_):
-        if not self.refreshing_filters:
-            self.populate_sidebar(self.selected_dictionary())
-
     def on_dictionary_selected(self, *_):
-        if not self.refreshing_filters:
+        if not self.refreshing_sidebar:
             self.browse_current_hit = None
             self.browse_current_index = None
             # Clicking a dictionary explicitly selects its search scope.
@@ -827,8 +824,6 @@ class Window(Adw.ApplicationWindow):
         self.history_target = history_target
         self.reset_detail()
         self.detail.append(label("Carregando verbete…", "dim-label"))
-        language = self.filter_value(self.language, self.language_keys)
-        kind = self.filter_value(self.kind, self.kind_keys)
         if not query:
             if selected:
                 return self.run_browse(selected, generation)
@@ -843,7 +838,7 @@ class Window(Adw.ApplicationWindow):
 
         def find():
             return self.registry.search(query, mode="smart", limit=100,
-                                        dictionary=dictionary, language=language, function=kind)
+                                        dictionary=dictionary)
 
         def complete(hits, error):
             if generation != self.generation:
