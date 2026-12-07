@@ -16,9 +16,19 @@ python3 -m verbum gui
 
 Existing local registry and VLF files are reused.
 
+## Packages and compilation
+
+Install `verbum` for GTK consultation (it requires `verbum-core`), or `verbum-tools` for headless compilation and repair (it also requires `verbum-core`). See [Verbum Tools](docs/TOOLS.md). No source import or OCR dependencies are needed by the reader.
+
+```sh
+verbum-tools compile --format longman /path/ldoce5 --output ~/compiled
+verbum-tools compile --format houaiss houaiss.pklz --output ~/compiled
+verbum add-folder ~/compiled
+```
+
 ## Importers
 
-The package includes the separate GPL LDOCE5 IDM/SKN converter component and the MIT Verbum application. No proprietary dictionary data is distributed.
+The tools package includes the separate GPL LDOCE5 IDM/SKN converter component. The MIT Verbum reader does not require it. No proprietary dictionary data is distributed.
 
 BGL import uses separately licensed PyGlossary 5.x on supported Fedora builds. JSON/JSONL import requires a TOML manifest. Legacy Pickle/PKLZ is accepted only for restricted migration into VLF.
 

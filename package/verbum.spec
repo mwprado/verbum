@@ -6,10 +6,10 @@
 
 Name:           verbum
 Version:        0.5.0
-Release:        81%{?dist}
+Release:        82%{?dist}
 Summary:        Multilingual dictionary and lexical service for GNOME
 
-License:        MIT AND GPL-3.0-or-later
+License:        MIT
 URL:            https://github.com/mwprado/%{upstream_repo}
 Source0:        %{url}/archive/refs/tags/verbum-%{version}.tar.gz#/%{name}-%{version}.tar.gz
 
@@ -28,7 +28,6 @@ BuildRequires:  shared-mime-info
 # EL9 uses Python 3.9, which needs the TOML parser backport.
 %if 0%{?rhel} == 9
 BuildRequires:  python3-tomli
-Requires:       python3-tomli
 %endif
 
 %if 0%{?fedora}
@@ -39,30 +38,47 @@ Requires:       python3 >= 3.9
 Requires:       python3-gobject
 Requires:       gobject-introspection
 Requires:       python3-cairo
-Requires:       python3-lxml
+Requires:       %{name}-core = %{version}-%{release}
 Requires:       gtk4
 Requires:       libadwaita
 Requires:       gstreamer1
 Requires:       gstreamer1-plugins-base
 Requires:       gstreamer1-plugins-good
 Requires:       hicolor-icon-theme
-Requires:       shared-mime-info
 Requires:       desktop-file-utils
-Requires:       xdg-utils
-# BGL import is part of the supported Fedora GUI functionality.
-# EPEL packaging is temporarily out of scope and should be disabled in COPR.
+%description
+Verbum is a native GNOME dictionary reader. It searches and displays
+compiled VLF dictionaries with contextual audio and illustrations.
+Source-format imports are provided by the optional verbum-tools package.
+
+%package core
+Summary:        Shared VLF storage, indexing and TEI reader
+License:        MIT
+Requires:       python3-lxml
+%if 0%{?fedora}
+Requires:       python3 >= 3.12
+%else
+Requires:       python3 >= 3.9
+%endif
+%if 0%{?rhel} == 9
+Requires:       python3-tomli
+%endif
+
+%description core
+Common VLF SQLite contract, registry, search, TEI projection and media API.
+
+%package tools
+Summary:        Dictionary source conversion and lexical production tools
+License:        MIT AND GPL-3.0-or-later
+Requires:       %{name}-core = %{version}-%{release}
 %if 0%{?fedora}
 Requires:       (python3dist(pyglossary) >= 5 with python3dist(pyglossary) < 6)
 %endif
 
-%description
-Verbum is a multilingual lexical service and native GNOME dictionary
-application. It imports local dictionaries into Verbum Lexical Format
-(VLF), a SQLite-based storage format, and supports ranked lexical
-search, spelling suggestions, and contextual Longman audio.
-
-Babylon BGL import requires PyGlossary 5.x on the supported Fedora builds.
-Dictionary contents are not distributed with this package.
+%description tools
+Headless dictionary compilation, legacy imports, TEI conversion, audit,
+repair and Longman IDM/SKN extraction and media recovery. No GTK required.
+Dictionary contents are not distributed.
 
 %prep
 %autosetup -n %{upstream_repo}-verbum-%{version}
@@ -74,6 +90,9 @@ Dictionary contents are not distributed with this package.
 install -d %{buildroot}%{python3_sitelib}/verbum
 install -pm0644 verbum/*.py verbum/catalog.toml %{buildroot}%{python3_sitelib}/verbum/
 
+install -d %{buildroot}%{python3_sitelib}/verbum_tools
+install -pm0644 verbum_tools/*.py %{buildroot}%{python3_sitelib}/verbum_tools/
+
 install -d %{buildroot}%{python3_sitelib}/verbum_ldoce5
 install -pm0644 verbum_ldoce5/*.py %{buildroot}%{python3_sitelib}/verbum_ldoce5/
 
@@ -84,6 +103,13 @@ from verbum.__main__ import main
 raise SystemExit(main())
 EOF
 chmod 0755 %{buildroot}%{_bindir}/verbum
+
+cat > %{buildroot}%{_bindir}/verbum-tools <<'EOF'
+#!%{__python3}
+from verbum_tools.__main__ import main
+raise SystemExit(main())
+EOF
+chmod 0755 %{buildroot}%{_bindir}/verbum-tools
 
 cat > %{buildroot}%{_bindir}/verbum-ldoce5-export <<'EOF'
 #!%{__python3}
@@ -108,7 +134,6 @@ chmod 0755 %{buildroot}%{_bindir}/verbum-ldoce5-recover
 
 desktop-file-install --dir=%{buildroot}%{_datadir}/applications data/%{appid}.desktop
 install -Dm0644 data/%{appid}.svg %{buildroot}%{_datadir}/icons/hicolor/scalable/apps/%{appid}.svg
-install -Dm0644 data/%{appid}.xml %{buildroot}%{_datadir}/mime/packages/%{appid}.xml
 install -Dm0644 data/%{appid}.metainfo.xml %{buildroot}%{_datadir}/metainfo/%{appid}.metainfo.xml
 
 %check
@@ -117,26 +142,85 @@ install -Dm0644 data/%{appid}.metainfo.xml %{buildroot}%{_datadir}/metainfo/%{ap
 %{__python3} -c 'from verbum_ldoce5.export import validate_source; from verbum_ldoce5 import idmreader; from verbum_ldoce5.media import read_media; from verbum_ldoce5.recover import recover_log'
 desktop-file-validate %{buildroot}%{_datadir}/applications/%{appid}.desktop
 appstream-util validate-relax --nonet %{buildroot}%{_datadir}/metainfo/%{appid}.metainfo.xml
-# Test MIME compilation outside the buildroot.
-mkdir -p mime-check/packages
-cp data/%{appid}.xml mime-check/packages/
-update-mime-database mime-check
-
 %files
-%license LICENSE LICENSES/GPL-3.0-or-later.txt
-%doc docs/VERBUM.md docs/VLF.md docs/INTERFACE.md docs/VLF3-TEI.md
+%license LICENSE
+%doc docs/INTERFACE.md
 %{_bindir}/verbum
+%{python3_sitelib}/verbum/__main__.py
+%{python3_sitelib}/verbum/__pycache__/__main__.*.pyc
+%{python3_sitelib}/verbum/gtk.py
+%{python3_sitelib}/verbum/__pycache__/gtk.*.pyc
+%{python3_sitelib}/verbum/desktop.py
+%{python3_sitelib}/verbum/__pycache__/desktop.*.pyc
+%{_datadir}/applications/%{appid}.desktop
+%{_datadir}/icons/hicolor/scalable/apps/%{appid}.svg
+%{_datadir}/metainfo/%{appid}.metainfo.xml
+
+%files core
+%license LICENSE
+%doc docs/VLF.md docs/VLF3-TEI.md docs/SEARCH.md
+%dir %{python3_sitelib}/verbum
+%dir %{python3_sitelib}/verbum/__pycache__
+%{python3_sitelib}/verbum/catalog.toml
+%{python3_sitelib}/verbum/__init__.py
+%{python3_sitelib}/verbum/__pycache__/__init__.*.pyc
+%{python3_sitelib}/verbum/core.py
+%{python3_sitelib}/verbum/__pycache__/core.*.pyc
+%{python3_sitelib}/verbum/catalog.py
+%{python3_sitelib}/verbum/__pycache__/catalog.*.pyc
+%{python3_sitelib}/verbum/compat.py
+%{python3_sitelib}/verbum/__pycache__/compat.*.pyc
+%{python3_sitelib}/verbum/folders.py
+%{python3_sitelib}/verbum/__pycache__/folders.*.pyc
+%{python3_sitelib}/verbum/media.py
+%{python3_sitelib}/verbum/__pycache__/media.*.pyc
+%{python3_sitelib}/verbum/resources.py
+%{python3_sitelib}/verbum/__pycache__/resources.*.pyc
+%{python3_sitelib}/verbum/result_labels.py
+%{python3_sitelib}/verbum/__pycache__/result_labels.*.pyc
+%{python3_sitelib}/verbum/search.py
+%{python3_sitelib}/verbum/__pycache__/search.*.pyc
+%{python3_sitelib}/verbum/taxonomy.py
+%{python3_sitelib}/verbum/__pycache__/taxonomy.*.pyc
+%{python3_sitelib}/verbum/tei_reader.py
+%{python3_sitelib}/verbum/__pycache__/tei_reader.*.pyc
+
+%files tools
+%license LICENSE LICENSES/GPL-3.0-or-later.txt
+%doc docs/TOOLS.md
+%{_bindir}/verbum-tools
 %{_bindir}/verbum-ldoce5-export
 %{_bindir}/verbum-ldoce5-media
 %{_bindir}/verbum-ldoce5-recover
-%{python3_sitelib}/verbum/
+%{python3_sitelib}/verbum_tools/
 %{python3_sitelib}/verbum_ldoce5/
-%{_datadir}/applications/%{appid}.desktop
-%{_datadir}/icons/hicolor/scalable/apps/%{appid}.svg
-%{_datadir}/mime/packages/%{appid}.xml
-%{_datadir}/metainfo/%{appid}.metainfo.xml
+%{python3_sitelib}/verbum/bgl.py
+%{python3_sitelib}/verbum/__pycache__/bgl.*.pyc
+%{python3_sitelib}/verbum/houaiss.py
+%{python3_sitelib}/verbum/__pycache__/houaiss.*.pyc
+%{python3_sitelib}/verbum/houaiss_audit.py
+%{python3_sitelib}/verbum/__pycache__/houaiss_audit.*.pyc
+%{python3_sitelib}/verbum/houaiss_coded.py
+%{python3_sitelib}/verbum/__pycache__/houaiss_coded.*.pyc
+%{python3_sitelib}/verbum/houaiss_repair.py
+%{python3_sitelib}/verbum/__pycache__/houaiss_repair.*.pyc
+%{python3_sitelib}/verbum/importers.py
+%{python3_sitelib}/verbum/__pycache__/importers.*.pyc
+%{python3_sitelib}/verbum/luft.py
+%{python3_sitelib}/verbum/__pycache__/luft.*.pyc
+%{python3_sitelib}/verbum/phonetic.py
+%{python3_sitelib}/verbum/__pycache__/phonetic.*.pyc
+%{python3_sitelib}/verbum/tei.py
+%{python3_sitelib}/verbum/__pycache__/tei.*.pyc
 
 %changelog
+* Sun Dec 06 2026 Moacyr Prado - 0.5.0-82
+- Separate the reader, shared VLF core and optional headless Verbum Tools RPMs.
+- Move source imports, repair, audit, TEI conversion and LDOCE5 extractors to tools.
+- Compile VLF3 in isolated staging directories without changing active libraries.
+- Remove import controls and source BGL file association from the reader.
+- Preserve old production CLI invocations through an optional tools delegation.
+
 * Sun Dec 06 2026 Moacyr Prado - 0.5.0-81
 - Compile original coded Houaiss directly to VLF3 with nested TEI senses and phrases.
 - Preserve every source block and audit unclassified source codes.

@@ -78,6 +78,7 @@ identidade e primeiro verbete, sem certificar validade de todo o XML.
 A interface e CLI usam a mesma resolução de caminhos. O comando
 verbum active-paths exibe os arquivos efetivamente consultados.
 
-O importador existente ainda grava VLF 2 na biblioteca local e não
-está habilitado quando pastas externas formam a biblioteca ativa.
-A importação nativa VLF 3 será uma etapa distinta.
+A partir do release 82, as importações e reconstruções pertencem ao
+pacote independente verbum-tools. O leitor não abre BGL, não contém
+controles de importação e não depende de PyGlossary. Cadastre ou
+atualize a pasta de VLFs compilados nas Preferências. Consulte TOOLS.md.

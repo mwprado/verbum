@@ -41,32 +41,9 @@ class GtkTests(unittest.TestCase):
             self.assertIs(win.pane.get_start_child(), win.sidebar)
             self.assertEqual(len(win.remove_buttons), 1)
             win.preferences.hide()
-            self.assertTrue(win.import_action.get_enabled())
-            self.assertEqual(len(win.rebuild_buttons), 1)
-            self.assertEqual(win.rebuild_buttons[0].get_label(), "Reconstruir")
-            win.show_import_dialog()
-            self.assertEqual(win.import_format.get_model().get_n_items(), 5)
-            win.import_format.set_selected(3)
-            self.assertIn("TOML", win.import_description.get_text())
-            win.import_dialog.response("cancel")
-            self.assertIsNone(win.import_dialog)
-            from pathlib import Path
-            path = Path(root) / "sample.BGL"
-            path.write_bytes(b"\x12\x34\x00\x01\x00\x06")
-            dialog = win.open_bgl(path)
-            self.assertEqual(dialog.get_heading(), "Confirmar importação")
-            self.assertFalse(win.importing)
-            dialog.response("cancel")
-            self.assertFalse(win.import_panel.get_visible())
-            win.importing = True
-            from threading import Event
-            win.import_cancel = Event()
-            win.import_stage = ("index", 25, 100)
-            win.render_import_progress()
-            self.assertEqual(win.import_progress.get_fraction(), 0.25)
-            win.cancel_import()
-            self.assertTrue(win.import_cancel.is_set())
-            win.importing = False
+            self.assertIsNone(win.lookup_action("import"))
+            self.assertFalse(hasattr(win, "import_panel"))
+            self.assertFalse(hasattr(win, "rebuild_dictionary"))
             win.on_close()
             win.destroy()
 

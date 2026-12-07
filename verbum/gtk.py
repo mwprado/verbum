@@ -1,8 +1,6 @@
 """Native GTK4/libadwaita frontend for Verbum."""
 import concurrent.futures
 import tempfile
-from .compat import tomllib
-import threading
 from pathlib import Path
 
 import gi
@@ -11,9 +9,7 @@ gi.require_version("Adw", "1")
 gi.require_version("Gdk", "4.0")
 from gi.repository import Adw, Gdk, Gio, GLib, Gtk, Pango
 
-from .core import Registry, ImportCancelled, DictionaryAlreadyInstalled, lexical_index
-from .catalog import catalog_list
-from .importers import IMPORT_FORMATS, import_dictionary
+from .core import Registry, lexical_index
 from .media import get_media
 from .result_labels import result_labels
 from .taxonomy import (
@@ -127,7 +123,6 @@ class Window(Adw.ApplicationWindow):
         self.detail_generation = 0
         self.timeout = 0
         self.closed = False
-        self.importing = False
         self.audio = None
         self.audio_path = None
         self.temp = tempfile.TemporaryDirectory(prefix="verbum-audio-")
@@ -182,21 +177,6 @@ class Window(Adw.ApplicationWindow):
         self.status.set_margin_top(8)
         self.status.set_margin_bottom(12)
         left.append(self.status)
-        self.import_panel = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8,
-                                    margin_start=12, margin_end=12, margin_bottom=12)
-        self.import_panel.set_visible(False)
-        left.append(self.import_panel)
-        self.import_title = label("", "heading")
-        self.import_title.set_selectable(False)
-        self.import_panel.append(self.import_title)
-        self.import_progress = Gtk.ProgressBar(show_text=False)
-        self.import_panel.append(self.import_progress)
-        self.import_status = label("", "dim-label")
-        self.import_status.set_selectable(False)
-        self.import_panel.append(self.import_status)
-        self.cancel_import_button = button("Cancelar importação", self.cancel_import)
-        self.import_panel.append(self.cancel_import_button)
-        self.import_timer = 0
         right = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, hexpand=True)
         self.pane.set_end_child(right)
         header = Adw.HeaderBar()
@@ -217,7 +197,6 @@ class Window(Adw.ApplicationWindow):
             action.connect("activate", callback)
             self.add_action(action)
             return action
-        self.import_action = add_action("import", self.show_import_dialog)
         add_action("preferences", self.show_preferences)
         add_action("new-window", lambda *_: self.get_application().new_window())
         add_action("about", self.show_about)
@@ -230,7 +209,7 @@ class Window(Adw.ApplicationWindow):
         sidebar_action.connect("activate", toggle_sidebar)
         self.add_action(sidebar_action)
         for items in [
-            [("Nova janela", "win.new-window"), ("Importar dicionário…", "win.import")],
+            [("Nova janela", "win.new-window")],
             [("Mostrar barra lateral", "win.sidebar"), ("Tela cheia", "win.fullscreen")],
             [("Preferências", "win.preferences"), ("Sobre o Verbum", "win.about")],
         ]:
@@ -362,7 +341,7 @@ class Window(Adw.ApplicationWindow):
         self.search.grab_focus()
         return True
 
-    def show_empty(self, title="Pesquisar palavras", description="Digite uma palavra ou importe um dicionário para começar."):
+    def show_empty(self, title="Pesquisar palavras", description="Digite uma palavra ou cadastre uma pasta de dicionários VLF."):
         self.reset_detail()
         self.word_previous.set_sensitive(False)
         self.word_next.set_sensitive(False)
@@ -401,7 +380,6 @@ class Window(Adw.ApplicationWindow):
     def refresh_dictionaries(self):
         old_dictionary = self.selected_dictionary()
         self.manifests = self.registry.list()
-        self.import_action.set_enabled(not self.importing and not self.registry.folder_mode())
         self.populate_sidebar(old_dictionary)
 
     def populate_sidebar(self, preferred=None):
@@ -834,7 +812,7 @@ class Window(Adw.ApplicationWindow):
                 return self.run_browse(selected, generation)
             self.render_hits([])
             self.show_empty()
-            self.status.set_text("Importe ou selecione um dicionário.")
+            self.status.set_text("Cadastre uma pasta VLF ou selecione um dicionário.")
             return GLib.SOURCE_REMOVE
 
         self.list_has_before = self.list_has_after = False
@@ -1267,7 +1245,7 @@ class Window(Adw.ApplicationWindow):
         folders = Adw.PreferencesGroup(title="Pastas de dicionários",
             description="As pastas cadastradas definem a biblioteca ativa (VLF 2 ou VLF 3 TEI P5). Sem pastas, usa a biblioteca local anterior.")
         page.add(folders)
-        busy = self.importing or getattr(self, "folder_busy", False)
+        busy = getattr(self, "folder_busy", False)
         add = Adw.ActionRow(title="Adicionar pasta")
         control = button("Selecionar", lambda *_: self.choose_dictionary_folder())
         control.set_valign(Gtk.Align.CENTER)
@@ -1286,17 +1264,8 @@ class Window(Adw.ApplicationWindow):
             row.add_suffix(remove)
             folders.add(row)
         external = self.registry.external_ids()
-        folder_mode = self.registry.folder_mode()
         installed = Adw.PreferencesGroup(title="Dicionários da biblioteca ativa")
         page.add(installed)
-        import_row = Adw.ActionRow(title="Importar dicionário",
-            subtitle="Importador VLF 2 disponível na biblioteca local" if folder_mode else "")
-        import_control = button("Importar", lambda *_: (self.preferences.hide(), self.show_import_dialog()))
-        import_control.set_valign(Gtk.Align.CENTER)
-        import_control.set_sensitive(not busy and not folder_mode)
-        import_row.add_suffix(import_control)
-        installed.add(import_row)
-        self.rebuild_buttons = []
         self.remove_buttons = []
         manifests = self.registry.list()
         active_paths = {item["id"]: item["path"] for item in self.registry.active_paths()}
@@ -1308,12 +1277,6 @@ class Window(Adw.ApplicationWindow):
             row = Adw.ActionRow(title=GLib.markup_escape_text(m["title"]),
                                 subtitle=GLib.markup_escape_text(m["language"] + " · " + m["origin"] + kind))
             row.set_tooltip_text(active_paths.get(m["id"], ""))
-            if not is_external:
-                control = button("Reconstruir", lambda _, item=m: self.rebuild_dictionary(item))
-                control.set_valign(Gtk.Align.CENTER)
-                control.set_sensitive(not busy)
-                self.rebuild_buttons.append(control)
-                row.add_suffix(control)
             remove = Gtk.Button(icon_name="user-trash-symbolic", tooltip_text="Remover dicionário",
                                 valign=Gtk.Align.CENTER, sensitive=not busy)
             remove.add_css_class("flat")
@@ -1323,21 +1286,8 @@ class Window(Adw.ApplicationWindow):
             installed.add(row)
         if not manifests:
             installed.add(Adw.ActionRow(title="Nenhum dicionário instalado"))
-        group = Adw.PreferencesGroup(title="Dicionários disponíveis")
-        page.add(group)
-        for m in catalog_list(self.registry):
-            if m["installed"]:
-                continue
-            d = m["distribution"]
-            state = "Importável" if d.get("importer") in {fmt["id"] for fmt in IMPORT_FORMATS} else "Planejado"
-            row = Adw.ActionRow(title=GLib.markup_escape_text(m["title"]), subtitle=f'{m["language"]} · {m["origin"]} · {m["function"]}')
-            suffix = Gtk.Label(label=state, valign=Gtk.Align.CENTER)
-            suffix.add_css_class("dim-label")
-            row.add_suffix(suffix)
-            group.add(row)
-
     def choose_dictionary_folder(self):
-        if self.importing or getattr(self, "folder_busy", False):
+        if getattr(self, "folder_busy", False):
             return
         self.choose_file("Selecionar pasta de dicionários VLF",
                          Gtk.FileChooserAction.SELECT_FOLDER, self.scan_dictionary_folder)
@@ -1355,7 +1305,7 @@ class Window(Adw.ApplicationWindow):
         self.update_history_buttons()
 
     def scan_dictionary_folder(self, path):
-        if self.importing or getattr(self, "folder_busy", False):
+        if getattr(self, "folder_busy", False):
             return
         self.folder_busy = True
         self.populate_preferences()
@@ -1377,7 +1327,7 @@ class Window(Adw.ApplicationWindow):
         self.work(lambda: self.registry.scan_folder(path), complete)
 
     def unlink_dictionary_folder(self, path):
-        if self.importing or getattr(self, "folder_busy", False):
+        if getattr(self, "folder_busy", False):
             return
         dialog = Adw.MessageDialog(transient_for=self.preferences or self, heading="Desvincular pasta?",
             body=path + "\n\nSomente os registros serão removidos. Os arquivos VLF permanecerão no disco. Se for a última pasta, a biblioteca local será reativada.")
@@ -1385,7 +1335,7 @@ class Window(Adw.ApplicationWindow):
         dialog.add_response("remove", "Desvincular")
         dialog.set_close_response("cancel")
         def response(_, choice):
-            if choice != "remove" or self.importing or getattr(self, "folder_busy", False):
+            if choice != "remove" or getattr(self, "folder_busy", False):
                 return
             try:
                 self.registry.remove_folder(path)
@@ -1399,7 +1349,7 @@ class Window(Adw.ApplicationWindow):
         dialog.present()
 
     def confirm_remove(self, m):
-        if self.importing:
+        if getattr(self, "folder_busy", False):
             return
         dialog = Adw.MessageDialog(transient_for=self.preferences or self, heading="Remover dicionário?",
             body=m["title"] + "\n\nA base será retirada da biblioteca. Os arquivos originais não serão alterados.")
@@ -1409,7 +1359,7 @@ class Window(Adw.ApplicationWindow):
         dialog.set_default_response("cancel")
         dialog.set_close_response("cancel")
         def response(_, choice):
-            if choice != "remove" or self.importing:
+            if choice != "remove" or getattr(self, "folder_busy", False):
                 return
             try:
                 self.registry.remove_dictionary(m["slug"])
@@ -1429,85 +1379,6 @@ class Window(Adw.ApplicationWindow):
             self.toast_overlay.add_toast(Adw.Toast.new("Dicionário removido"))
         dialog.connect("response", response)
         dialog.present()
-
-    def show_import_dialog(self, *_, rebuild=None):
-        if self.importing:
-            return
-        if self.registry.folder_mode():
-            self.show_error_dialog("Biblioteca externa ativa", "O importador VLF 2 grava na biblioteca local. A importação nativa VLF 3 ainda está em desenvolvimento.")
-            return
-        if getattr(self, "import_dialog", None):
-            self.import_dialog.present()
-            return
-        dialog = Adw.MessageDialog(transient_for=self, heading="Importar dicionário",
-            body="Selecione o formato da fonte que deseja importar.")
-        self.import_dialog = dialog
-        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
-        self.import_format = Gtk.DropDown.new_from_strings([fmt["title"] for fmt in IMPORT_FORMATS])
-        group = Adw.PreferencesGroup()
-        row = Adw.ActionRow(title="Formato")
-        self.import_format.set_valign(Gtk.Align.CENTER)
-        row.add_suffix(self.import_format)
-        group.add(row)
-        box.append(group)
-        self.import_description = label(IMPORT_FORMATS[0]["description"], "dim-label")
-        box.append(self.import_description)
-        self.import_format.connect("notify::selected", lambda *_:
-            self.import_description.set_text(IMPORT_FORMATS[self.import_format.get_selected()]["description"]))
-        pending = [m["title"] for m in catalog_list(self.registry, method="import")
-                   if m["distribution"].get("importer") not in {fmt["id"] for fmt in IMPORT_FORMATS}]
-        if pending:
-            box.append(label("Importadores em desenvolvimento: " + ", ".join(pending), "caption"))
-        dialog.set_extra_child(box)
-        dialog.add_response("cancel", "Cancelar")
-        dialog.add_response("next", "Continuar")
-        dialog.set_default_response("next")
-        dialog.set_close_response("cancel")
-        def response(_, choice):
-            fmt = IMPORT_FORMATS[self.import_format.get_selected()]
-            self.import_dialog = None
-            if choice == "next":
-                self.choose_source(fmt, rebuild)
-        dialog.connect("response", response)
-        dialog.present()
-
-    def rebuild_dictionary(self, m):
-        if self.importing:
-            return
-        if self.preferences is not None:
-            self.preferences.hide()
-        fmt_id = m.get("source_format")
-        if fmt_id == "idm-skn":
-            fmt_id = "longman"
-        fmt = next((v for v in IMPORT_FORMATS if v["id"] == fmt_id), None)
-        if fmt is None:
-            fmt = next((v for v in IMPORT_FORMATS if v["id"] == m.get("distribution", {}).get("importer")), None)
-        if fmt is None:
-            # Older JSON bases did not record the input format; choose it explicitly.
-            self.show_import_dialog(rebuild=m["slug"])
-            return
-        path = m.get("source_path")
-        if path and Path(path).exists():
-            self.confirm_import(fmt, path, rebuild=m["slug"], metadata=m if fmt["manifest"] else None)
-        else:
-            self.choose_source(fmt, rebuild=m["slug"])
-
-    def choose_source(self, fmt, rebuild=None):
-        action = Gtk.FileChooserAction.SELECT_FOLDER if fmt["directory"] else Gtk.FileChooserAction.OPEN
-        multiple = bool(fmt.get("multiple")) and not rebuild and not fmt["directory"]
-        def selected(value):
-            if multiple:
-                self.confirm_import_batch(fmt, value)
-            elif fmt["manifest"]:
-                self.choose_manifest(fmt, value, rebuild)
-            else:
-                self.confirm_import(fmt, value, rebuild=rebuild)
-        self.choose_file(
-            "Selecione a fonte — " + fmt["title"],
-            action,
-            selected,
-            multiple=multiple,
-        )
 
     def choose_file(self, title, action, callback, *, multiple=False):
         chooser = Gtk.FileChooserNative(
@@ -1546,310 +1417,7 @@ class Window(Adw.ApplicationWindow):
         chooser.connect("response", response)
         chooser.show()
 
-    def choose_manifest(self, fmt, path, rebuild=None):
-        self.choose_file("Selecione o manifesto TOML", Gtk.FileChooserAction.OPEN,
-                         lambda manifest: self.confirm_import(fmt, path, manifest, rebuild=rebuild))
-
-    def open_bgl(self, path):
-        from .bgl import validate_source
-        path = str(validate_source(path))
-        fmt = next(f for f in IMPORT_FORMATS if f["id"] == "bgl")
-        return self.confirm_import(fmt, path)
-
-    def confirm_import_batch(self, fmt, paths):
-        paths = [str(Path(path)) for path in paths if path]
-        if not paths:
-            return None
-        if len(paths) == 1:
-            return self.confirm_import(fmt, paths[0])
-
-        preview = "\n".join("• " + Path(path).name for path in paths[:8])
-        if len(paths) > 8:
-            preview += f"\n• … e mais {len(paths) - 8}"
-
-        dialog = Adw.MessageDialog(
-            transient_for=self,
-            heading=f"Importar {len(paths)} arquivos?",
-            body=(
-                fmt["title"]
-                + "\n\n"
-                + preview
-                + "\n\nCada arquivo será convertido para seu próprio VLF. "
-                  "Uma falha não impedirá a tentativa dos demais."
-            ),
-        )
-        dialog.add_response("cancel", "Cancelar")
-        dialog.add_response("import", "Importar todos")
-        dialog.set_default_response("import")
-        dialog.set_close_response("cancel")
-
-        def response(_, choice):
-            if choice == "import":
-                self.start_import_batch(fmt, paths)
-
-        dialog.connect("response", response)
-        dialog.present()
-        return dialog
-
-    def confirm_import(self, fmt, path, manifest=None, *, rebuild=None, metadata=None):
-        heading = "Reconstruir dicionário?" if rebuild else "Confirmar importação"
-        message = ("A base instalada será substituída após a validação da nova. Os arquivos originais permanecerão inalterados."
-                   if rebuild else "Importar esta fonte para a biblioteca do Verbum? Os arquivos originais permanecerão inalterados.")
-        dialog = Adw.MessageDialog(transient_for=self, heading=heading,
-            body=fmt["title"] + "\n" + path + "\n\n" + message)
-        dialog.add_response("cancel", "Cancelar")
-        dialog.add_response("import", "Reconstruir" if rebuild else "Importar")
-        if rebuild:
-            dialog.add_response("source", "Escolher outra fonte")
-        dialog.set_default_response("cancel")
-        dialog.set_close_response("cancel")
-        def response(_, choice):
-            if choice == "import":
-                self.start_import(fmt, path, manifest, rebuild=rebuild, metadata=metadata)
-            elif choice == "source":
-                self.choose_source(fmt, rebuild=rebuild)
-        dialog.connect("response", response)
-        dialog.present()
-        return dialog
-
-    def cancel_import(self, *_):
-        if self.importing and self.import_stage[0] != "publish":
-            self.import_cancel.set()
-            self.cancel_import_button.set_sensitive(False)
-            self.import_status.set_text("Cancelando…")
-
-    def render_import_progress(self):
-        if not self.importing:
-            self.import_timer = 0
-            return GLib.SOURCE_REMOVE
-        stage, count, total = self.import_stage
-        if stage == "publish":
-            self.cancel_import_button.set_sensitive(False)
-        elif not self.import_cancel.is_set():
-            self.cancel_import_button.set_sensitive(True)
-
-        batch = getattr(self, "import_batch_current", None)
-        prefix = ""
-        if batch:
-            index, amount, name = batch
-            prefix = f"Arquivo {index} de {amount} — {name}\n"
-
-        if self.import_cancel.is_set() and stage != "publish":
-            self.import_status.set_text(prefix + "Cancelando…")
-            return GLib.SOURCE_CONTINUE
-        if stage == "index" and total:
-            self.import_progress.set_fraction(min(1.0, count / total))
-            self.import_status.set_text(
-                prefix + f"{count:n} de {total:n} verbetes indexados"
-            )
-        else:
-            self.import_progress.pulse()
-            messages = {
-                "prepare": "Lendo arquivos da fonte…",
-                "index": f"{count:n} verbetes indexados",
-                "verify": "Verificando a integridade da base…",
-                "publish": "Registrando o dicionário…",
-            }
-            self.import_status.set_text(
-                prefix + messages.get(stage, "Importando…")
-            )
-        return GLib.SOURCE_CONTINUE
-
-    def start_import_batch(self, fmt, paths):
-        if self.importing:
-            return
-        paths = [str(Path(path)) for path in paths]
-        if not paths:
-            return
-
-        self.importing = True
-        self.import_cancel = threading.Event()
-        self.import_stage = ("prepare", 0, None)
-        self.import_batch_current = None
-        self.import_batch_current = (1, len(paths), Path(paths[0]).name)
-        self.import_action.set_enabled(False)
-        self.cancel_import_button.set_sensitive(True)
-        for control in (
-            getattr(self, "rebuild_buttons", [])
-            + getattr(self, "remove_buttons", [])
-        ):
-            control.set_sensitive(False)
-
-        self.import_title.set_text(
-            f"Importando {len(paths)} arquivos — {fmt['title']}"
-        )
-        self.import_progress.set_fraction(0)
-        self.import_panel.set_visible(True)
-        self.import_timer = GLib.timeout_add(120, self.render_import_progress)
-
-        def report(stage, count, total):
-            self.import_stage = (stage, count, total)
-
-        def run():
-            imported = []
-            skipped = []
-            failed = []
-
-            for index, path in enumerate(paths, 1):
-                if self.import_cancel.is_set():
-                    raise ImportCancelled("Importação cancelada")
-
-                self.import_batch_current = (
-                    index,
-                    len(paths),
-                    Path(path).name,
-                )
-                self.import_stage = ("prepare", 0, None)
-
-                try:
-                    result = import_dictionary(
-                        self.registry,
-                        None,
-                        path,
-                        fmt["id"],
-                        progress=report,
-                        cancel=self.import_cancel,
-                    )
-                except ImportCancelled:
-                    raise
-                except DictionaryAlreadyInstalled as exc:
-                    skipped.append((path, str(exc)))
-                except Exception as exc:
-                    failed.append((path, str(exc)))
-                else:
-                    imported.append((path, result))
-
-            return {
-                "imported": imported,
-                "skipped": skipped,
-                "failed": failed,
-                "total": len(paths),
-            }
-
-        def complete(result, error):
-            self.importing = False
-            self.import_batch_current = None
-            if self.import_timer:
-                GLib.source_remove(self.import_timer)
-                self.import_timer = 0
-            self.import_panel.set_visible(False)
-            self.import_action.set_enabled(not self.registry.folder_mode())
-            for control in (
-                getattr(self, "rebuild_buttons", [])
-                + getattr(self, "remove_buttons", [])
-            ):
-                control.set_sensitive(True)
-
-            self.refresh_dictionaries()
-            self.populate_preferences()
-
-            if isinstance(error, ImportCancelled):
-                self.toast_overlay.add_toast(
-                    Adw.Toast.new("Importação em lote cancelada")
-                )
-                return
-            if error:
-                self.show_error_dialog(
-                    "Não foi possível concluir a importação em lote",
-                    error,
-                )
-                return
-
-            imported = result["imported"]
-            skipped = result["skipped"]
-            failed = result["failed"]
-            summary = f"{len(imported)} importado(s)"
-            if skipped:
-                summary += f" · {len(skipped)} já instalado(s)"
-            if failed:
-                summary += f" · {len(failed)} falha(s)"
-            self.toast_overlay.add_toast(Adw.Toast.new(summary))
-
-            if failed:
-                details = "\n\n".join(
-                    Path(path).name + "\n" + message
-                    for path, message in failed
-                )
-                self.show_error_dialog(
-                    f"{len(failed)} arquivo(s) não foram importados",
-                    details,
-                )
-
-        self.work(run, complete)
-
-    def start_import(self, fmt, path, manifest=None, *, rebuild=None, metadata=None):
-        if self.importing:
-            return
-        self.importing = True
-        self.import_cancel = threading.Event()
-        self.import_stage = ("prepare", 0, None)
-        self.import_action.set_enabled(False)
-        self.cancel_import_button.set_sensitive(True)
-        for control in getattr(self, "rebuild_buttons", []) + getattr(self, "remove_buttons", []):
-            control.set_sensitive(False)
-        self.import_title.set_text(("Reconstruindo " if rebuild else "Importando ") + fmt["title"])
-        self.import_progress.set_fraction(0)
-        self.import_status.set_text("Lendo arquivos da fonte…")
-        self.import_panel.set_visible(True)
-        self.import_timer = GLib.timeout_add(120, self.render_import_progress)
-        def complete(result, error):
-            self.importing = False
-            if self.import_timer:
-                GLib.source_remove(self.import_timer)
-                self.import_timer = 0
-            self.import_panel.set_visible(False)
-            self.import_action.set_enabled(not self.registry.folder_mode())
-            for control in getattr(self, "rebuild_buttons", []) + getattr(self, "remove_buttons", []):
-                control.set_sensitive(True)
-            if isinstance(error, ImportCancelled):
-                self.toast_overlay.add_toast(Adw.Toast.new("Importação cancelada"))
-            elif isinstance(error, DictionaryAlreadyInstalled):
-                self.refresh_dictionaries()
-                self.toast_overlay.add_toast(Adw.Toast.new("Dicionário já instalado"))
-                self.populate_preferences()
-            elif error:
-                self.show_error_dialog("Não foi possível importar", error)
-            else:
-                if rebuild:
-                    self.browse_positions.pop(result["slug"], None)
-                self.refresh_dictionaries()
-                self.populate_preferences()
-                message = f'Dicionário {"reconstruído" if rebuild else "importado"}: {result["entries"]:n} verbetes'
-                missing = result.get("missing_resources", 0)
-                if missing:
-                    message += f" · {missing:n} recurso(s) ausente(s) na fonte"
-                corrupt = result.get("corrupt_resources", 0)
-                if corrupt:
-                    message += f" · {corrupt:n} recurso(s) irrecuperável(is)"
-                    if result.get("corrupt_log"):
-                        message += " · log salvo"
-                self.toast_overlay.add_toast(Adw.Toast.new(message))
-                if result.get("corrupt_log"):
-                    self.toast_overlay.add_toast(
-                        Adw.Toast.new("Log: " + Path(result["corrupt_log"]).name)
-                    )
-                elif result.get("corrupt_log_error"):
-                    self.show_error_dialog(
-                        "Não foi possível gravar o log de mídia",
-                        result["corrupt_log_error"],
-                    )
-        def report(stage, count, total):
-            # Immutable snapshot; the GTK main thread alone updates widgets.
-            self.import_stage = (stage, count, total)
-        def run():
-            selected_metadata = metadata
-            if manifest:
-                with Path(manifest).open("rb") as stream:
-                    selected_metadata = tomllib.load(stream)
-            return import_dictionary(self.registry, selected_metadata, path, fmt["id"],
-                                     progress=report, cancel=self.import_cancel, rebuild=rebuild)
-        self.work(run, complete)
-
     def on_close(self, *_):
-        if self.importing:
-            self.import_panel.set_visible(True)
-            self.import_status.set_text("Cancele a importação ou aguarde a conclusão.")
-            return True
         self.closed = True
         if self.preferences is not None:
             self.preferences.destroy()
@@ -1863,7 +1431,7 @@ class Window(Adw.ApplicationWindow):
 
 class Application(Adw.Application):
     def __init__(self, root=None):
-        super().__init__(application_id=APP_ID, flags=Gio.ApplicationFlags.NON_UNIQUE | Gio.ApplicationFlags.HANDLES_OPEN)
+        super().__init__(application_id=APP_ID, flags=Gio.ApplicationFlags.NON_UNIQUE)
         self.registry = Registry(root)
 
     def new_window(self):
@@ -1878,20 +1446,8 @@ class Application(Adw.Application):
         else:
             self.new_window()
 
-    def do_open(self, files, n_files, hint):
-        # Separate confirmation for every local file; never import on activation.
-        for file in files:
-            window = self.new_window()
-            try:
-                path = file.get_path()
-                if path is None:
-                    raise ValueError("Selecione um arquivo BGL local.")
-                window.open_bgl(path)
-            except (ValueError, OSError) as exc:
-                window.show_error_dialog("Não foi possível abrir o dicionário", exc)
-
-def main(root=None, files=None):
-    return Application(root).run(["verbum", "--", *(files or [])])
+def main(root=None):
+    return Application(root).run(["verbum"])
 
 if __name__ == "__main__":
     raise SystemExit(main())
