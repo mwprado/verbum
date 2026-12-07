@@ -46,8 +46,31 @@ def main(argv=None):
     compile_parser.add_argument("--manifest", type=Path)
     compile_parser.add_argument("--output", required=True, type=Path)
     compile_parser.add_argument("--schema", type=Path)
+    queue = sub.add_parser("review-queue", help="Export unreviewed entries with source provenance")
+    queue.add_argument("source", type=Path)
+    queue.add_argument("--output", required=True, type=Path)
+    queue.add_argument("--limit", type=int, default=100)
+    queue.add_argument("--after-id", type=int, default=0)
+    apply = sub.add_parser("review-apply", help="Apply explicit decisions to a new VLF3 copy")
+    apply.add_argument("source", type=Path)
+    apply.add_argument("reviews", type=Path)
+    apply.add_argument("--output", required=True, type=Path)
+    export = sub.add_parser("export-llm", help="Export local lexical JSONL with quality and source metadata")
+    export.add_argument("source", type=Path)
+    export.add_argument("--output", required=True, type=Path)
+    export.add_argument("--include-unreviewed", action="store_true")
     args = parser.parse_args(argv)
     try:
+        if args.command in ("review-queue", "review-apply", "export-llm"):
+            from .review import review_queue, apply_reviews, export_llm
+            if args.command == "review-queue":
+                result = review_queue(args.source, args.output, args.limit, args.after_id)
+            elif args.command == "review-apply":
+                result = apply_reviews(args.source, args.reviews, args.output)
+            else:
+                result = export_llm(args.source, args.output, args.include_unreviewed)
+            print(json.dumps(result, ensure_ascii=False, indent=2))
+            return 0
         if args.command == "compile":
             result = compile_sources(args.sources, args.output, args.format, args.manifest, args.schema)
             print(json.dumps(result, ensure_ascii=False, indent=2))

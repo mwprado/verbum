@@ -43,3 +43,37 @@ continuam delegando ao tools quando instalado. Não há importador GTK
 neste release; a futura interface de revisão OCR será desenvolvida
 separadamente. A leitura VLF2 é mantida por compatibilidade; áudio
 legado não incorporado pode requerer o leitor Longman do tools.
+
+## Revisão lexicográfica e integração local com LLM (release 83)
+
+    verbum-tools review-queue obra.vlf --output lote.jsonl --limit 100
+    verbum-tools review-queue obra.vlf --output lote2.jsonl --limit 100 --after-id 100
+
+A fila preserva XML, identificador, hash, flags e registro original quando
+disponível. Consulte a página original indicada na proveniência (quando
+existente). Uma LLM pode sugerir alterações em revised_xml, mas não deve
+atestar aprovação sem conferência. Para aplicar, registre decision
+("approved" ou "rejected"), reviewer e evidence. Uma decisão nula é ignorada.
+Nenhum arquivo original é alterado. A revisão rejeita hashes desatualizados
+e não permite mudar ID, idioma ou conjunto de referências de mídia.
+
+    verbum-tools review-apply obra.vlf lote-revisado.jsonl --output revisado/obra.vlf
+
+O histórico retém o XML anterior; source_records permanece intacto.
+O índice FTS é atualizado. A aprovação é uma declaração do revisor,
+não certificação automática da fidelidade à página, nem validação Relax NG.
+Para Michaelis multilíngue, as vistas do mesmo registro devem ser revisadas
+em conjunto; a ferramenta ainda não propaga correções entre idiomas.
+
+    verbum-tools export-llm obra.vlf --output obra-revisada.jsonl
+    verbum-tools export-llm obra.vlf --include-unreviewed --output obra-rag.jsonl
+
+Por padrão, exporta apenas entradas explicitamente aprovadas; a opção
+include-unreviewed inclui também entradas não revisadas, com seu status.
+Entradas rejeitadas nunca são exportadas. Os registros incluem TEI, texto
+para recuperação, idioma, identidade da obra, ID, hash, status de revisão,
+validação e licença. Não há cópia de áudio, imagem ou conteúdo binário.
+O uso deve respeitar a licença das fontes. O JSONL não é um dataset SFT
+validado nem um corpus de treinamento autorizado automaticamente.
+Não há OCR novo, chamada a modelos, interface gráfica de revisão ou
+integração automática de páginas PDF neste release.

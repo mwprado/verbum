@@ -6,7 +6,7 @@
 
 Name:           verbum
 Version:        0.5.0
-Release:        82%{?dist}
+Release:        83%{?dist}
 Summary:        Multilingual dictionary and lexical service for GNOME
 
 License:        MIT
@@ -214,6 +214,11 @@ appstream-util validate-relax --nonet %{buildroot}%{_datadir}/metainfo/%{appid}.
 %{python3_sitelib}/verbum/__pycache__/tei.*.pyc
 
 %changelog
+* Sun Dec 06 2026 Moacyr Prado - 0.5.0-83
+- Add source-linked review queues, explicit decisions and non-destructive TEI correction.
+- Export lexical JSONL with review status, provenance and license metadata for local LLMs.
+- Reject stale decisions and preserve original records, media references and FTS integrity.
+
 * Sun Dec 06 2026 Moacyr Prado - 0.5.0-82
 - Separate the reader, shared VLF core and optional headless Verbum Tools RPMs.
 - Move source imports, repair, audit, TEI conversion and LDOCE5 extractors to tools.
