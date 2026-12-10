@@ -35,7 +35,10 @@ class FolderTests(unittest.TestCase):
             target.remove_dictionary(original["slug"])
             self.assertTrue(Path(original["path"]).exists())
             self.assertFalse(target.list())
-            self.assertEqual(len(target.scan_folder(Path(original["path"]).parent)["added"]), 1)
+            target.scan_folder(Path(original["path"]).parent)
+            self.assertFalse(target.list())
+            self.assertEqual(target.restore_hidden(Path(original["path"]).parent), 1)
+            self.assertTrue(target.list())
             Path(original["path"]).unlink()
             self.assertFalse(target.list())
 

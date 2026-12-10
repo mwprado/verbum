@@ -35,7 +35,14 @@ def staged_output(path):
     temp = Path(name)
     try:
         yield temp
+        with temp.open("rb") as stream:
+            os.fsync(stream.fileno())
         os.link(temp, path)
+        directory_fd = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY)
+        try:
+            os.fsync(directory_fd)
+        finally:
+            os.close(directory_fd)
     finally:
         temp.unlink(missing_ok=True)
 
@@ -174,6 +181,9 @@ def apply_reviews(source, reviews, output):
                 m["validation"] = "not-validated"
                 db.execute("INSERT OR REPLACE INTO metadata VALUES ('tei_schema_sha256','')")
             db.execute("UPDATE metadata SET value=? WHERE key='manifest'", (json.dumps(m, ensure_ascii=False),))
+            if edited:
+                from verbum.indexes import build_indexes
+                build_indexes(db)
             db.commit()
             if db.execute("PRAGMA integrity_check").fetchone()[0] != "ok":
                 raise ValueError("Falha de integridade")

@@ -6,7 +6,7 @@
 
 Name:           verbum
 Version:        0.5.0
-Release:        83%{?dist}
+Release:        84%{?dist}
 Summary:        Multilingual dictionary and lexical service for GNOME
 
 License:        MIT
@@ -178,6 +178,10 @@ appstream-util validate-relax --nonet %{buildroot}%{_datadir}/metainfo/%{appid}.
 %{python3_sitelib}/verbum/__pycache__/resources.*.pyc
 %{python3_sitelib}/verbum/result_labels.py
 %{python3_sitelib}/verbum/__pycache__/result_labels.*.pyc
+%{python3_sitelib}/verbum/indexes.py
+%{python3_sitelib}/verbum/__pycache__/indexes.*.pyc
+%{python3_sitelib}/verbum/process.py
+%{python3_sitelib}/verbum/__pycache__/process.*.pyc
 %{python3_sitelib}/verbum/search.py
 %{python3_sitelib}/verbum/__pycache__/search.*.pyc
 %{python3_sitelib}/verbum/taxonomy.py
@@ -214,6 +218,12 @@ appstream-util validate-relax --nonet %{buildroot}%{_datadir}/metainfo/%{appid}.
 %{python3_sitelib}/verbum/__pycache__/tei.*.pyc
 
 %changelog
+* Thu Dec 10 2026 Moacyr Prado - 0.5.0-84
+- Persist spelling and alphabetical indexes; stream legacy fallback without RAM cache.
+- Cancel obsolete searches, isolate worker pools and bound legacy gzip expansion.
+- Share Longman subprocess and resource readers; retain tracked prior generations.
+- Persist hidden external dictionary identities and fsync review outputs.
+
 * Sun Dec 06 2026 Moacyr Prado - 0.5.0-83
 - Add source-linked review queues, explicit decisions and non-destructive TEI correction.
 - Export lexical JSONL with review status, provenance and license metadata for local LLMs.

@@ -1,21 +1,8 @@
-"""Ranked lexical search, with a bounded cached spelling index."""
+"""Ranked lexical search using persistent VLF lookup indexes."""
 from collections import defaultdict
-from functools import lru_cache
 from contextlib import closing
-import unicodedata
-
-
-def fold(text):
-    return "".join(
-        c
-        for c in unicodedata.normalize("NFD", text.casefold())
-        if not unicodedata.combining(c)
-    )
-
-
-def grams(text):
-    return {text[i:i + 2] for i in range(len(text) - 1)}
-
+import heapq
+from .indexes import fold, grams, has_indexes
 
 def distance(a, b):
     """Optimal string alignment distance, including adjacent transposition."""
@@ -41,57 +28,65 @@ def distance(a, b):
     return prev[-1]
 
 
-@lru_cache(maxsize=4)
-def spelling_index(path, signature):
-    from .core import connect_read
-
-    words = defaultdict(list)
-    buckets = defaultdict(set)
-    with closing(connect_read(path)) as db:
-        for (word,) in db.execute("SELECT DISTINCT normalized FROM entries"):
-            key = fold(word)
-            words[key].append(word)
-            for gram in grams(key):
-                buckets[gram].add(key)
-    return words, buckets
-
-
-def similar(path, key, limit=20):
-    if len(key) < 3 or len(key) > 80:
-        return []
-
-    stat = path.stat()
-    words, buckets = spelling_index(
-        str(path),
-        (stat.st_ino, stat.st_size, stat.st_mtime_ns),
-    )
+def similar(path, key, limit=20, cancel=None, db=None):
+    """Bounded SQL candidate selection; legacy VLFs use a streaming fallback."""
+    from .core import connect_read, check_cancel
     query = fold(key)
+    if not 3 <= len(query) <= 80:
+        return []
     threshold = 1 if len(query) <= 4 else 2
-    candidates = defaultdict(int)
-
-    for gram in grams(query):
-        for word in buckets.get(gram, ()):
-            if abs(len(word) - len(query)) <= threshold:
-                candidates[word] += 1
-
-    # Short words may share no bigram after a single typo.
-    if len(query) <= 4:
-        for word in words:
-            if abs(len(word) - len(query)) <= threshold:
-                candidates.setdefault(word, 0)
-
+    qgrams = grams(query)
+    lo, hi = len(query)-threshold, len(query)+threshold
+    if db is None:
+        with closing(connect_read(path, cancel=cancel)) as conn:
+            return similar(path, key, limit, cancel, conn)
+    check_cancel(cancel)
+    if has_indexes(db):
+        placeholders = ",".join("?" for _ in qgrams)
+        if len(query) <= 4:
+            # Short words can have no shared bigram. Group by folded spelling
+            # so alternate accented forms cannot consume the candidate budget.
+            sql = f"""SELECT w.folded,count(DISTINCT g.gram) AS score
+                      FROM vlf_spell_words w LEFT JOIN vlf_spell_grams g
+                      ON g.word_id=w.id AND g.gram IN ({placeholders})
+                      WHERE w.size BETWEEN ? AND ? GROUP BY w.folded
+                      ORDER BY score DESC,abs(length(w.folded)-?),w.folded LIMIT 4000"""
+        else:
+            sql = f"""SELECT w.folded,count(DISTINCT g.gram) AS score
+                      FROM vlf_spell_grams g JOIN vlf_spell_words w ON w.id=g.word_id
+                      WHERE g.gram IN ({placeholders}) AND w.size BETWEEN ? AND ?
+                      GROUP BY w.folded
+                      ORDER BY score DESC,abs(length(w.folded)-?),w.folded LIMIT 4000"""
+        candidates = (row[0] for row in db.execute(sql, (*sorted(qgrams),lo,hi,len(query))))
+        def originals(word):
+            return (r[0] for r in db.execute("SELECT normalized FROM vlf_spell_words WHERE size=? AND folded=?", (len(word),word)))
+        ranked = []
+        for word in candidates:
+            check_cancel(cancel)
+            d = distance(query,word)
+            if d <= threshold:
+                ranked.extend((d,w) for w in originals(word) if w != key and not w.startswith(key))
+        return heapq.nsmallest(limit, ranked)
+    # Old bases remain readable, but no per-dictionary Python index is retained.
+    # Bound Python memory even on very large legacy dictionaries.
+    def candidates():
+        for (word,) in db.execute("SELECT DISTINCT normalized FROM entries"):
+            check_cancel(cancel)
+            folded = fold(word)
+            if lo <= len(folded) <= hi:
+                overlap = len(qgrams & grams(folded))
+                if overlap or len(query) <= 4:
+                    yield (-overlap,abs(len(folded)-len(query)),folded,word)
     ranked = []
-    for word, _ in sorted(
-        candidates.items(),
-        key=lambda item: (-item[1], abs(len(item[0]) - len(query)), item[0]),
-    )[:4000]:
-        edit_distance = distance(query, word)
-        if edit_distance <= threshold:
-            for original in words[word]:
-                if original != key and not original.startswith(key):
-                    ranked.append((edit_distance, original))
-
-    return sorted(ranked)[:limit]
+    distances = {}
+    for _,_,folded,word in heapq.nsmallest(4000,candidates()):
+        check_cancel(cancel)
+        if folded not in distances:
+            distances[folded] = distance(query,folded)
+        d = distances[folded]
+        if d <= threshold and word != key and not word.startswith(key):
+            ranked.append((d,word))
+    return heapq.nsmallest(limit,ranked)
 
 
 def _query_terms(key):
@@ -143,7 +138,7 @@ def _rank_key(item):
     )
 
 
-def ranked_search(registry, query, selected, paths, limit):
+def ranked_search(registry, query, selected, paths, limit, cancel=None):
     """Search lemmas using lexical relevance before spelling similarity.
 
     Relevance order:
@@ -153,10 +148,9 @@ def ranked_search(registry, query, selected, paths, limit):
       4. partial matches, by descending number of distinct matched terms;
       5. spelling suggestions.
     """
-    import json
     from pathlib import Path
 
-    from .core import connect_read, normalize, entry_column, decode_entry
+    from .core import connect_read, normalize, entry_column, decode_entry, check_cancel
 
     key = normalize(query)
     terms = _query_terms(key)
@@ -184,13 +178,15 @@ def ranked_search(registry, query, selected, paths, limit):
     # contribute more than `limit` entries to the final global top-N, so this
     # bound does not discard a possible result.
     for manifest in selected:
-        with closing(connect_read(paths[manifest["id"]])) as db:
+        check_cancel(cancel)
+        with closing(connect_read(paths[manifest["id"]], cancel=cancel)) as db:
             for entry_id, payload, normalized, exact, phrase, term_count in _lexical_rows(
                 db,
                 key,
                 terms,
                 limit, entry_column(manifest),
             ):
+                check_cancel(cancel)
                 if exact:
                     match = "exact"
                     tier = 0
@@ -225,8 +221,9 @@ def ranked_search(registry, query, selected, paths, limit):
         if remaining <= 0:
             break
         path = Path(paths[manifest["id"]])
-        with closing(connect_read(path)) as db:
-            for edit_distance, word in similar(path, key, limit=remaining):
+        check_cancel(cancel)
+        with closing(connect_read(path, cancel=cancel)) as db:
+            for edit_distance, word in similar(path, key, limit=remaining, cancel=cancel, db=db):
                 rows = db.execute(
                     f"SELECT id,{entry_column(manifest)} FROM entries "
                     "WHERE normalized=? ORDER BY id LIMIT ?",

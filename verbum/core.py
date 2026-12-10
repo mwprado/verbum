@@ -9,6 +9,7 @@ import uuid
 from contextlib import closing
 from pathlib import Path
 from .catalog import distribution_info
+from .indexes import tab as lexical_index
 
 SCHEMA = """
 PRAGMA user_version=2;
@@ -27,6 +28,8 @@ CREATE TABLE IF NOT EXISTS dictionaries (
  manifest TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS dictionary_folders(path TEXT PRIMARY KEY);
+CREATE TABLE IF NOT EXISTS hidden_dictionaries(folder TEXT NOT NULL,id TEXT NOT NULL, PRIMARY KEY(folder,id));
+CREATE TABLE IF NOT EXISTS retired_generations(path TEXT PRIMARY KEY,id TEXT NOT NULL,created TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS external_dictionaries(
  id TEXT PRIMARY KEY, folder TEXT NOT NULL
 );
@@ -40,23 +43,6 @@ CREATE TABLE IF NOT EXISTS folder_entries(
 def normalize(text):
     return unicodedata.normalize("NFC", text).casefold().strip()
 
-
-def lexical_index(text):
-    """Return # or A..Z for dictionary index tabs, otherwise None."""
-    key = normalize(text) if isinstance(text, str) else ""
-    if not key:
-        return None
-    first = key[0]
-    if first.isdigit() or not first.isalpha():
-        return "#"
-    folded = unicodedata.normalize("NFKD", first)
-    base = next(
-        (ch.casefold() for ch in folded if unicodedata.category(ch) != "Mn"),
-        "",
-    )
-    if len(base) == 1 and "a" <= base <= "z":
-        return base.upper()
-    return None
 
 def token(value):
     if not isinstance(value, str) or not re.fullmatch(r"[a-z0-9]+(?:-[a-z0-9]+)*", value):
@@ -97,8 +83,12 @@ def check_cancel(cancel):
 def default_root():
     return Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local/share") / "verbum"
 
-def connect_read(path):
-    return sqlite3.connect(Path(path).resolve().as_uri() + "?mode=ro", uri=True)
+def connect_read(path, cancel=None):
+    check_cancel(cancel)
+    db = sqlite3.connect(Path(path).resolve().as_uri() + "?mode=ro", uri=True)
+    if cancel is not None:
+        db.set_progress_handler(lambda: int(cancel.is_set()), 1000)
+    return db
 
 def entry_column(manifest):
     return "xml" if manifest.get("format_version") == 3 else "payload"
@@ -154,6 +144,7 @@ class Registry:
                     db.execute("SELECT manifest,path FROM dictionaries ORDER BY slug")]
         rows = db.execute("""SELECT e.manifest,e.path,e.folder
                              FROM folder_entries e JOIN dictionary_folders f ON e.folder=f.path
+                             WHERE NOT EXISTS (SELECT 1 FROM hidden_dictionaries h WHERE h.folder=e.folder AND h.id=e.id)
                              ORDER BY f.rowid DESC,e.path""")
         result, ids, slugs = [], set(), set()
         for raw, path, folder in rows:
@@ -204,6 +195,7 @@ class Registry:
         with closing(sqlite3.connect(self.path)) as db:
             db.execute("BEGIN IMMEDIATE")
             count = db.execute("DELETE FROM folder_entries WHERE folder=?", (path,)).rowcount
+            db.execute("DELETE FROM hidden_dictionaries WHERE folder=?", (path,))
             db.execute("DELETE FROM dictionary_folders WHERE path=?", (path,))
             db.commit()
         return count
@@ -215,7 +207,7 @@ class Registry:
             if db.execute("SELECT 1 FROM dictionary_folders LIMIT 1").fetchone():
                 for m, path, folder in self._active_rows(db):
                     if identifier in (m["id"], m["slug"]):
-                        db.execute("DELETE FROM folder_entries WHERE folder=? AND path=?", (folder, str(path)))
+                        db.execute("INSERT OR IGNORE INTO hidden_dictionaries VALUES (?,?)", (folder,m["id"]))
                         db.commit()
                         return None
                 raise ValueError("Dicionário não encontrado na biblioteca ativa")
@@ -243,6 +235,17 @@ class Registry:
             if backup:
                 path.unlink(missing_ok=True)
         return str(backup) if backup else None
+
+    def restore_hidden(self, folder):
+        path = str(Path(folder).expanduser().resolve())
+        with closing(sqlite3.connect(self.path)) as db:
+            count = db.execute("DELETE FROM hidden_dictionaries WHERE folder=?", (path,)).rowcount
+            db.commit()
+        return count
+
+    def retired_generations(self):
+        with closing(sqlite3.connect(self.path)) as db:
+            return [{"path":p,"id":i,"created":c} for p,i,c in db.execute("SELECT path,id,created FROM retired_generations ORDER BY created")]
 
     def import_entries(self, metadata, entries, *, total=None, progress=None, cancel=None, rebuild=None, resource_loader=None):
         check_cancel(cancel)
@@ -307,6 +310,8 @@ class Registry:
                 report("verify", count)
                 if not count:
                     raise ValueError("Empty dictionary")
+                from .indexes import build_indexes
+                build_indexes(db, cancel)
                 db.commit()
                 if db.execute("PRAGMA integrity_check").fetchone()[0] != "ok":
                     raise ValueError("Invalid VLF database")
@@ -334,6 +339,8 @@ class Registry:
                 except FileExistsError as exc:
                     raise DictionaryAlreadyInstalled("Já existe uma base VLF neste caminho: " + str(target)) from exc
                 published = True
+                if rebuild:
+                    registry.execute("INSERT OR REPLACE INTO retired_generations VALUES (?,?,datetime('now'))", (str(previous),m["id"]))
                 registry.commit()
             return dict(m, entries=count, path=str(target))
         except BaseException:
@@ -375,42 +382,15 @@ class Registry:
                     else "ORDER BY normalized,lemma,id LIMIT 1"
                 )
 
-                if index == "#":
-                    # '#' means numbers and symbols only.  Iterate the ordered
-                    # cursor without materializing the dictionary in memory.
-                    sql = (
-                        f"SELECT id,{column},lemma FROM entries "
-                        + (
-                            "ORDER BY normalized DESC,lemma DESC,id DESC"
-                            if edge == "last"
-                            else "ORDER BY normalized,lemma,id"
-                        )
-                    )
-                    for candidate in db.execute(sql):
-                        if lexical_index(candidate[2]) == "#":
-                            row = candidate[:2]
-                            break
+                if db.execute("SELECT 1 FROM sqlite_master WHERE name='vlf_tabs' AND type='table'").fetchone():
+                    order = ("t.normalized DESC,t.lemma DESC,t.entry_id DESC" if edge == "last"
+                             else "t.normalized,t.lemma,t.entry_id")
+                    row = db.execute(f"SELECT e.id,e.{column} FROM vlf_tabs t JOIN entries e ON e.id=t.entry_id WHERE t.tab=? ORDER BY {order} LIMIT 1", (index,)).fetchone()
                 else:
-                    key = index.casefold()
-                    variants = {
-                        "a": "aáàâãäå",
-                        "c": "cç",
-                        "e": "eéèêë",
-                        "i": "iíìîï",
-                        "n": "nñ",
-                        "o": "oóòôõöø",
-                        "u": "uúùûü",
-                        "y": "yýÿ",
-                    }.get(key, key)
-                    clauses = " OR ".join(
-                        "normalized LIKE ?" for _ in variants
-                    )
-                    params = tuple(char + "%" for char in variants)
-                    row = db.execute(
-                        f"SELECT id,{column} FROM entries WHERE "
-                        + clauses + " " + order,
-                        params,
-                    ).fetchone()
+                    # For unindexed VLFs scan only lightweight headword columns,
+                    # not the XML/payload of every rejected candidate.
+                    db.create_function("vlf_tab", 1, lexical_index, deterministic=True)
+                    row = db.execute(f"SELECT id,{column} FROM entries WHERE vlf_tab(lemma)=? " + order, (index,)).fetchone()
 
             elif entry_id is None:
                 row = db.execute(
@@ -425,33 +405,10 @@ class Registry:
                 ).fetchone()
                 if current is None:
                     raise ValueError("Verbete não encontrado no dicionário")
-                normalized, lemma, current_id = current
-                if direction < 0:
-                    row = db.execute(
-                        f"SELECT id,{column} FROM entries WHERE "
-                        "normalized < ? OR "
-                        "(normalized = ? AND lemma < ?) OR "
-                        "(normalized = ? AND lemma = ? AND id < ?) "
-                        "ORDER BY normalized DESC,lemma DESC,id DESC LIMIT 1",
-                        (
-                            normalized,
-                            normalized, lemma,
-                            normalized, lemma, current_id,
-                        ),
-                    ).fetchone()
-                elif direction > 0:
-                    row = db.execute(
-                        f"SELECT id,{column} FROM entries WHERE "
-                        "normalized > ? OR "
-                        "(normalized = ? AND lemma > ?) OR "
-                        "(normalized = ? AND lemma = ? AND id > ?) "
-                        "ORDER BY normalized,lemma,id LIMIT 1",
-                        (
-                            normalized,
-                            normalized, lemma,
-                            normalized, lemma, current_id,
-                        ),
-                    ).fetchone()
+                if direction:
+                    op = "<" if direction < 0 else ">"
+                    order = "normalized DESC,lemma DESC,id DESC" if direction < 0 else "normalized,lemma,id"
+                    row = db.execute(f"SELECT id,{column} FROM entries WHERE (normalized,lemma,id) {op} (?,?,?) ORDER BY {order} LIMIT 1", current).fetchone()
                 else:
                     row = db.execute(
                         f"SELECT id,{column} FROM entries WHERE id=?",
@@ -537,11 +494,10 @@ class Registry:
             else:
                 page = min(page, pages - 1)
 
-            rows = db.execute(
-                f"SELECT id,{column} FROM entries "
-                "ORDER BY normalized,lemma,id LIMIT ? OFFSET ?",
-                (page_size, page * page_size),
-            ).fetchall()
+            # Numbered pages remain supported; skip using only the covering
+            # index, then load full entries via keyset rather than sorting XML.
+            anchor = db.execute("SELECT normalized,lemma,id FROM entries ORDER BY normalized,lemma,id LIMIT 1 OFFSET ?", (page * page_size,)).fetchone()
+            rows = db.execute(f"SELECT id,{column} FROM entries WHERE (normalized,lemma,id)>=(?,?,?) ORDER BY normalized,lemma,id LIMIT ?", (*anchor,page_size)).fetchall() if anchor else []
 
         hits = [
             {
@@ -563,7 +519,8 @@ class Registry:
             "hits": hits,
         }
 
-    def search(self, query, language=None, origin=None, function=None, limit=50, mode="smart", dictionary=None):
+    def search(self, query, language=None, origin=None, function=None, limit=50, mode="smart", dictionary=None, cancel=None):
+        check_cancel(cancel)
         if not isinstance(limit, int) or not 1 <= limit <= 1000:
             raise ValueError("limit must be 1..1000")
         key = normalize(query)
@@ -578,11 +535,12 @@ class Registry:
         paths = {m["id"]: path for m, path, _ in rows}
         if mode == "smart":
             from .search import ranked_search
-            return ranked_search(self, query, selected, paths, limit)
+            return ranked_search(self, query, selected, paths, limit, cancel=cancel)
         result = []
         for m in selected:
+            check_cancel(cancel)
             column = entry_column(m)
-            with closing(connect_read(paths[m["id"]])) as db:
+            with closing(connect_read(paths[m["id"]], cancel=cancel)) as db:
                 if mode == "fulltext":
                     expression = '"' + query.replace('"', '""') + '"'
                     rows = db.execute(f"SELECT e.id,e.{column} FROM search_index s JOIN entries e ON e.id=s.rowid WHERE search_index MATCH ? LIMIT ?", (expression, limit)).fetchall()

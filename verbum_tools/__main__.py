@@ -59,8 +59,25 @@ def main(argv=None):
     export.add_argument("source", type=Path)
     export.add_argument("--output", required=True, type=Path)
     export.add_argument("--include-unreviewed", action="store_true")
+    index = sub.add_parser("reindex", help="Add persistent lexical lookup indexes to VLF files")
+    index.add_argument("sources", nargs="+", type=Path)
+    index.add_argument("--output", type=Path, help="Separate output directory; otherwise update indexes in place")
+    sub.add_parser("retired-generations", help="List preserved previous dictionary generations")
     args = parser.parse_args(argv)
     try:
+        if args.command == "reindex":
+            from .reindex import reindex
+            results = []
+            for source in args.sources:
+                try:
+                    results.append(reindex(source, args.output/source.name if args.output else None))
+                except (ValueError,OSError,sqlite3.Error) as exc:
+                    results.append({"source":str(source),"error":str(exc)})
+            print(json.dumps(results,ensure_ascii=False,indent=2))
+            return int(any("error" in r for r in results))
+        if args.command == "retired-generations":
+            print(json.dumps(Registry(args.root).retired_generations(),ensure_ascii=False,indent=2))
+            return 0
         if args.command in ("review-queue", "review-apply", "export-llm"):
             from .review import review_queue, apply_reviews, export_llm
             if args.command == "review-queue":

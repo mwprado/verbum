@@ -77,3 +77,10 @@ O uso deve respeitar a licença das fontes. O JSONL não é um dataset SFT
 validado nem um corpus de treinamento autorizado automaticamente.
 Não há OCR novo, chamada a modelos, interface gráfica de revisão ou
 integração automática de páginas PDF neste release.
+
+## Reindexação (release 84)
+
+    verbum-tools reindex /caminho/*.vlf
+    verbum-tools reindex /caminho/*.vlf --output ~/reindexed
+
+O primeiro comando atualiza apenas índices auxiliares no arquivo existente, em transação SQLite. O segundo cria cópias. O XML TEI, recursos, IDs e proveniência não são modificados; VLF continua na versão 3. Novas compilações e revisões já geram os índices. Bases antigas permanecem legíveis com busca ortográfica por streaming, sem cache integral. A navegação por número de página continua disponível (OFFSET somente na chave). Feche o leitor para manutenção em lote. Remover uma obra externa agora a oculta persistentemente; use Restaurar ocultos ou verbum restore-hidden PASTA. Gerações anteriores de reconstruções locais são registradas em retired-generations; nenhum arquivo é apagado automaticamente.

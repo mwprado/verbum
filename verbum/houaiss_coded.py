@@ -250,6 +250,8 @@ def compile_houaiss(source, output, schema=None):
                     "tei_header": xml_string(header), "tei_schema_sha256": schema_hash,
                     "migration_report": json.dumps(report, ensure_ascii=False)}
             db.executemany("INSERT INTO metadata VALUES (?,?)", data.items())
+            from .indexes import build_indexes
+            build_indexes(db)
             db.commit()
             if db.execute("PRAGMA integrity_check").fetchone()[0] != "ok":
                 raise ValueError("Falha de integridade")

@@ -118,6 +118,7 @@ class VerbumTests(unittest.TestCase):
         self.assertEqual(self.registry.search("old"), [])
         self.assertEqual(len(self.registry.search("new")), 1)
         self.assertTrue(Path(original["path"]).exists())
+        self.assertEqual(self.registry.retired_generations()[0]["path"], original["path"])
         with self.assertRaises(ValueError):
             self.registry.import_entries(dict(self.meta, origin="other"), [{"lemma":"bad"}], rebuild=slug)
 

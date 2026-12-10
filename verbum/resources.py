@@ -149,30 +149,37 @@ def embed_resources(db, payload, loader, cache, cancel=None):
     return dict(payload, media=refs)
 
 
-def get_embedded_media(registry, dictionary, entry_id, index, fullsize=False):
-    manifest, path = registry.dictionary(dictionary)
+def resource_digest(ref, fullsize=False):
+    if fullsize and ref.get("type") != "image":
+        raise ValueError("Fullsize applies only to pictures")
+    prefix = "fullsize_" if fullsize else ""
+    if ref.get(prefix+"missing"):
+        raise ValueError("Recurso ausente na fonte original do dicionário.")
+    if ref.get(prefix+"corrupt"):
+        raise ValueError("Recurso corrompido na fonte original: " + str(ref.get(prefix+"corrupt_reason") or "recurso irrecuperável"))
+    return ref.get(prefix+"sha256")
+
+def embedded_resource(db, digest):
+    if not digest:
+        raise ValueError("Recurso não incorporado; converta a base original para VLF.")
+    row = db.execute("SELECT content,mime FROM resources WHERE sha256=?", (digest,)).fetchone()
+    if row is None:
+        raise ValueError("Missing VLF resource")
+    return row[0],row[1]
+
+def entry_references(db, manifest, entry_id):
+    row = db.execute(f"SELECT {entry_column(manifest)} FROM entries WHERE id=?", (entry_id,)).fetchone()
+    if row is None:
+        raise ValueError("Unknown entry ID")
+    return decode_entry(manifest,row[0]).get("media",[])
+
+def select_reference(refs,index):
+    if not isinstance(index,int) or not 0 <= index < len(refs):
+        raise ValueError("Unknown media index")
+    return refs[index]
+
+def get_embedded_media(registry,dictionary,entry_id,index,fullsize=False):
+    manifest,path = registry.dictionary(dictionary)
     with closing(connect_read(path)) as db:
-        row = db.execute(f"SELECT {entry_column(manifest)} FROM entries WHERE id=?", (entry_id,)).fetchone()
-        if row is None:
-            raise ValueError("Unknown entry ID")
-        refs = decode_entry(manifest, row[0]).get("media", [])
-        if not isinstance(index, int) or not 0 <= index < len(refs):
-            raise ValueError("Unknown media index")
-        ref = refs[index]
-        if fullsize and ref.get("type") != "image":
-            raise ValueError("Fullsize applies only to pictures")
-        missing_key = "fullsize_missing" if fullsize else "missing"
-        if ref.get(missing_key):
-            raise ValueError("Recurso ausente na fonte original do dicionário.")
-        corrupt_key = "fullsize_corrupt" if fullsize else "corrupt"
-        if ref.get(corrupt_key):
-            reason_key = "fullsize_corrupt_reason" if fullsize else "corrupt_reason"
-            reason = ref.get(reason_key) or "recurso irrecuperável na fonte original"
-            raise ValueError("Recurso corrompido na fonte original: " + str(reason))
-        digest = ref.get("fullsize_sha256" if fullsize else "sha256")
-        if not digest:
-            raise ValueError("Recurso não incorporado; converta a base original para VLF v2.")
-        row = db.execute("SELECT content,mime FROM resources WHERE sha256=?", (digest,)).fetchone()
-        if row is None:
-            raise ValueError("Missing VLF resource")
-        return row[0], row[1]
+        ref = select_reference(entry_references(db,manifest,entry_id),index)
+        return embedded_resource(db,resource_digest(ref,fullsize))

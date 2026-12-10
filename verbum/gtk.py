@@ -1,5 +1,6 @@
 """Native GTK4/libadwaita frontend for Verbum."""
 import concurrent.futures
+import threading
 import tempfile
 from pathlib import Path
 
@@ -118,7 +119,11 @@ class Window(Adw.ApplicationWindow):
             Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION,
         )
 
-        self.pool = concurrent.futures.ThreadPoolExecutor(max_workers=2)
+        self.pool = concurrent.futures.ThreadPoolExecutor(max_workers=1)
+        self.media_pool = concurrent.futures.ThreadPoolExecutor(max_workers=2)
+        self.library_pool = concurrent.futures.ThreadPoolExecutor(max_workers=1)
+        self.search_cancel = threading.Event()
+        self.search_future = None
         self.generation = 0
         self.detail_generation = 0
         self.timeout = 0
@@ -476,6 +481,7 @@ class Window(Adw.ApplicationWindow):
             GLib.source_remove(self.timeout)
             self.timeout = 0
         self.generation += 1
+        self.cancel_search()
         self.run_search()
 
     def remember_hit(self, hit):
@@ -584,8 +590,8 @@ class Window(Adw.ApplicationWindow):
         dialog.present()
         return dialog
 
-    def work(self, fn, done):
-        future = self.pool.submit(fn)
+    def work(self, fn, done, *, pool=None):
+        future = (pool or self.pool).submit(fn)
         def finish(f):
             def deliver():
                 if not self.closed:
@@ -598,6 +604,14 @@ class Window(Adw.ApplicationWindow):
                 return GLib.SOURCE_REMOVE
             GLib.idle_add(deliver)
         future.add_done_callback(finish)
+        return future
+
+    def cancel_search(self):
+        self.search_cancel.set()
+        if self.search_future is not None:
+            self.search_future.cancel()
+        self.search_cancel = threading.Event()
+        self.search_future = None
 
     def schedule_search(self, *_):
         self.history_target = None
@@ -605,6 +619,7 @@ class Window(Adw.ApplicationWindow):
         self.word_previous.set_sensitive(False)
         self.word_next.set_sensitive(False)
         self.generation += 1
+        self.cancel_search()
         if self.timeout:
             GLib.source_remove(self.timeout)
         self.timeout = GLib.timeout_add(180, self.run_search)
@@ -749,6 +764,7 @@ class Window(Adw.ApplicationWindow):
             GLib.source_remove(self.timeout)
             self.timeout = 0
         generation = self.generation = self.generation + 1
+        self.cancel_search()
         self.word_previous.set_sensitive(False)
         self.word_next.set_sensitive(False)
         self.status.set_text("Abrindo dicionário…")
@@ -769,7 +785,7 @@ class Window(Adw.ApplicationWindow):
             else:
                 self.show_browse_window(window)
 
-        self.work(load, complete)
+        self.search_future = self.work(load, complete)
 
     def run_browse(self, selected, generation):
         self.status.set_text("Abrindo dicionário…")
@@ -791,7 +807,7 @@ class Window(Adw.ApplicationWindow):
             else:
                 self.show_browse_window(window)
 
-        self.work(load, complete)
+        self.search_future = self.work(load, complete)
         return GLib.SOURCE_REMOVE
 
     def run_search(self):
@@ -819,9 +835,10 @@ class Window(Adw.ApplicationWindow):
         self.status.set_text("Pesquisando…")
         dictionary = None if self.scope_all.get_active() else selected
 
+        cancel = self.search_cancel
         def find():
             return self.registry.search(query, mode="smart", limit=100,
-                                        dictionary=dictionary)
+                                        dictionary=dictionary, cancel=cancel)
 
         def complete(hits, error):
             if generation != self.generation:
@@ -842,12 +859,13 @@ class Window(Adw.ApplicationWindow):
             if not hits:
                 self.show_empty("Nenhum resultado", "Tente outra grafia ou palavra.")
 
-        self.work(find, complete)
+        self.search_future = self.work(find, complete)
         return GLib.SOURCE_REMOVE
 
     def stop_audio(self):
         if self.audio:
             self.audio.pause()
+            self.audio.clear()
             self.audio = None
         if self.audio_path:
             self.audio_path.unlink(missing_ok=True)
@@ -1140,6 +1158,13 @@ class Window(Adw.ApplicationWindow):
             self.detail.append(label("Outros recursos", "heading"))
             controls(remaining, self.detail)
 
+    def fetch_media(self, hit, index, fullsize):
+        data,mime = get_media(self.registry, hit["dictionary"], hit["entry_id"], index, fullsize)
+        if mime.startswith("image/"):
+            # GdkTexture is immutable and can be constructed on a worker.
+            data = Gdk.Texture.new_from_bytes(GLib.Bytes.new(data))
+        return data,mime
+
     def load_image_preview(self, hit, index, area):
         """Load an embedded dictionary illustration without disturbing audio."""
         generation = self.detail_generation
@@ -1155,7 +1180,7 @@ class Window(Adw.ApplicationWindow):
             try:
                 if not mime.startswith("image/"):
                     raise ValueError("O recurso não é uma imagem.")
-                texture = Gdk.Texture.new_from_bytes(GLib.Bytes.new(data))
+                texture = data
                 picture = Gtk.Picture.new_for_paintable(texture)
                 picture.set_can_shrink(True)
                 picture.set_content_fit(Gtk.ContentFit.CONTAIN)
@@ -1165,10 +1190,8 @@ class Window(Adw.ApplicationWindow):
                 area.append(label(str(exc), "dim-label"))
 
         self.work(
-            lambda: get_media(
-                self.registry, hit["dictionary"], hit["entry_id"], index, False
-            ),
-            complete,
+            lambda: self.fetch_media(hit,index,False),
+            complete, pool=self.media_pool,
         )
 
     def load_media(self, hit, index, fullsize=False, *, area):
@@ -1212,14 +1235,14 @@ class Window(Adw.ApplicationWindow):
                     self.audio.connect("notify::error", self.audio_error)
                     self.audio.play()
                 elif mime.startswith("image/"):
-                    texture = Gdk.Texture.new_from_bytes(GLib.Bytes.new(data))
+                    texture = data
                     picture = Gtk.Picture.new_for_paintable(texture)
                     picture.set_can_shrink(True)
                     picture.set_size_request(-1, 180)
                     area.append(picture)
             except Exception as exc:
                 area.append(label(str(exc)))
-        self.work(lambda: get_media(self.registry, hit["dictionary"], hit["entry_id"], index, fullsize), complete)
+        self.work(lambda: self.fetch_media(hit,index,fullsize), complete, pool=self.media_pool)
 
     def audio_error(self, stream, _):
         if stream is self.audio and stream.get_error():
@@ -1260,15 +1283,19 @@ class Window(Adw.ApplicationWindow):
             refresh.connect("clicked", lambda _, p=path: self.scan_dictionary_folder(p))
             remove = Gtk.Button(icon_name="list-remove-symbolic", tooltip_text="Desvincular pasta (sem apagar arquivos)", valign=Gtk.Align.CENTER, sensitive=not busy)
             remove.connect("clicked", lambda _, p=path: self.unlink_dictionary_folder(p))
+            restore = Gtk.Button(icon_name="view-reveal-symbolic", tooltip_text="Restaurar dicionários ocultos", valign=Gtk.Align.CENTER, sensitive=not busy)
+            restore.connect("clicked", lambda _, p=path: self.restore_hidden(p))
             row.add_suffix(refresh)
+            row.add_suffix(restore)
             row.add_suffix(remove)
             folders.add(row)
-        external = self.registry.external_ids()
+        snapshot = self.registry._active_rows()
+        external = {m["id"] for m,_,folder in snapshot if folder is not None}
         installed = Adw.PreferencesGroup(title="Dicionários da biblioteca ativa")
         page.add(installed)
         self.remove_buttons = []
-        manifests = self.registry.list()
-        active_paths = {item["id"]: item["path"] for item in self.registry.active_paths()}
+        manifests = [m for m,_,_ in snapshot]
+        active_paths = {m["id"]: str(path) for m,path,_ in snapshot}
         for m in manifests:
             is_external = m["id"] in external
             kind = " · Pasta externa" if is_external else ""
@@ -1294,6 +1321,7 @@ class Window(Adw.ApplicationWindow):
 
     def reset_library_navigation(self):
         self.generation += 1
+        self.cancel_search()
         self.history = []
         self.history_position = -1
         self.history_target = None
@@ -1324,7 +1352,20 @@ class Window(Adw.ApplicationWindow):
                            for item in result["conflicts"])
             if details:
                 self.show_error_dialog("Arquivos não vinculados", "\n\n".join(details), transient=self.preferences or self)
-        self.work(lambda: self.registry.scan_folder(path), complete)
+        self.work(lambda: self.registry.scan_folder(path), complete, pool=self.library_pool)
+
+    def restore_hidden(self,path):
+        if getattr(self,"folder_busy",False):
+            return
+        self.folder_busy = True
+        def complete(result,error):
+            self.folder_busy = False
+            self.reset_library_navigation()
+            self.refresh_dictionaries()
+            self.populate_preferences()
+            if error:
+                self.show_error_dialog("Não foi possível restaurar",error,transient=self.preferences or self)
+        self.work(lambda: self.registry.restore_hidden(path),complete,pool=self.library_pool)
 
     def unlink_dictionary_folder(self, path):
         if getattr(self, "folder_busy", False):
@@ -1337,14 +1378,15 @@ class Window(Adw.ApplicationWindow):
         def response(_, choice):
             if choice != "remove" or getattr(self, "folder_busy", False):
                 return
-            try:
-                self.registry.remove_folder(path)
-            except Exception as exc:
-                self.show_error_dialog("Não foi possível desvincular", exc, transient=self.preferences or self)
-                return
-            self.reset_library_navigation()
-            self.refresh_dictionaries()
-            self.populate_preferences()
+            self.folder_busy = True
+            def complete(result,error):
+                self.folder_busy = False
+                self.reset_library_navigation()
+                self.refresh_dictionaries()
+                self.populate_preferences()
+                if error:
+                    self.show_error_dialog("Não foi possível desvincular",error,transient=self.preferences or self)
+            self.work(lambda: self.registry.remove_folder(path),complete,pool=self.library_pool)
         dialog.connect("response", response)
         dialog.present()
 
@@ -1352,7 +1394,7 @@ class Window(Adw.ApplicationWindow):
         if getattr(self, "folder_busy", False):
             return
         dialog = Adw.MessageDialog(transient_for=self.preferences or self, heading="Remover dicionário?",
-            body=m["title"] + "\n\nA base será retirada da biblioteca. Os arquivos originais não serão alterados.")
+            body=m["title"] + "\n\nA base será retirada da biblioteca. Os arquivos originais não serão alterados. Para bases externas, use Restaurar ocultos para voltar a exibi-las.")
         dialog.add_response("cancel", "Cancelar")
         dialog.add_response("remove", "Remover")
         dialog.set_response_appearance("remove", Adw.ResponseAppearance.DESTRUCTIVE)
@@ -1361,22 +1403,17 @@ class Window(Adw.ApplicationWindow):
         def response(_, choice):
             if choice != "remove" or getattr(self, "folder_busy", False):
                 return
-            try:
-                self.registry.remove_dictionary(m["slug"])
-            except Exception as exc:
-                self.show_error_dialog(
-                    "Não foi possível remover",
-                    exc,
-                    transient=self.preferences or self,
-                )
-                return
-            self.browse_positions.pop(m["slug"], None)
-            self.generation += 1
-            clear(self.results)
-            self.show_empty()
-            self.refresh_dictionaries()
-            self.populate_preferences()
-            self.toast_overlay.add_toast(Adw.Toast.new("Dicionário removido"))
+            self.folder_busy = True
+            def complete(result,error):
+                self.folder_busy = False
+                if error:
+                    self.show_error_dialog("Não foi possível remover",error,transient=self.preferences or self)
+                    return
+                self.reset_library_navigation()
+                self.refresh_dictionaries()
+                self.populate_preferences()
+                self.toast_overlay.add_toast(Adw.Toast.new("Dicionário removido"))
+            self.work(lambda: self.registry.remove_dictionary(m["slug"]),complete,pool=self.library_pool)
         dialog.connect("response", response)
         dialog.present()
 
@@ -1425,7 +1462,9 @@ class Window(Adw.ApplicationWindow):
         if self.timeout:
             GLib.source_remove(self.timeout)
         self.stop_audio()
-        self.pool.shutdown(wait=False, cancel_futures=True)
+        self.cancel_search()
+        for pool in (self.pool,self.media_pool,self.library_pool):
+            pool.shutdown(wait=False, cancel_futures=True)
         self.temp.cleanup()
         return False
 

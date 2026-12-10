@@ -448,6 +448,8 @@ def convert_dictionary(registry, identifier, output, schema=None, source_overrid
                                                     "source_records": total, "expanded": expanded})}
             dst.executemany("INSERT OR REPLACE INTO metadata VALUES (?,?)", data.items())
             dst.execute("PRAGMA user_version=3")
+            from .indexes import build_indexes
+            build_indexes(dst)
             dst.commit()
             if dst.execute("PRAGMA integrity_check").fetchone()[0] != "ok":
                 raise ValueError("VLF 3 integrity check failed")

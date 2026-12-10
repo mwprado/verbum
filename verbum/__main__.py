@@ -42,6 +42,8 @@ def main(argv=None):
     for name in ("add-folder", "refresh-folder", "remove-folder"):
         folder = sub.add_parser(name)
         folder.add_argument("directory")
+    restore = sub.add_parser("restore-hidden", help="Restore hidden dictionaries in a registered folder")
+    restore.add_argument("directory")
     sub.add_parser("folders", help="List registered compiled VLF folders")
     sub.add_parser("active-paths", help="Show the actual VLF files used for reading")
     gui = sub.add_parser("gui", help="Launch the native GNOME interface")
@@ -71,6 +73,8 @@ def main(argv=None):
             return int(bool(result["errors"]))
         elif args.command == "remove-folder":
             result = {"unregistered": registry.remove_folder(args.directory)}
+        elif args.command == "restore-hidden":
+            result = {"restored":registry.restore_hidden(args.directory)}
         elif args.command == "folders":
             result = registry.folders()
         elif args.command == "active-paths":

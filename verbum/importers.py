@@ -1,11 +1,9 @@
 """Source-specific import adapters. No arbitrary pickle deserialization."""
-import base64
 import gzip
-import io
 import json
 import pickle
 import shutil
-import subprocess
+from .process import ConverterProcess, MediaReaderProcess
 import unicodedata
 import re
 from datetime import datetime, timezone
@@ -45,31 +43,14 @@ def longman_entries(source, cancel=None):
             "Longman LDOCE5 requer o conversor GPL incluído no pacote Verbum "
             "(comando verbum-ldoce5-export)."
         )
-    process = subprocess.Popen(
-        [command, str(path)],
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-        text=True,
-        encoding="utf-8",
-    )
-    try:
-        for line in process.stdout:
+    with ConverterProcess([command, str(path)]) as converter:
+        for line in converter.process.stdout:
             check_cancel(cancel)
-            line = line.strip()
-            if line:
+            if line.strip():
                 yield json.loads(line)
-        error = process.stderr.read().strip()
-        code = process.wait()
+        code = converter.process.wait()
         if code:
-            raise ValueError(error or f"Conversor LDOCE5 terminou com código {code}")
-    finally:
-        if process.poll() is None:
-            process.terminate()
-            try:
-                process.wait(timeout=2)
-            except subprocess.TimeoutExpired:
-                process.kill()
-                process.wait()
+            raise ValueError(converter.error() or f"Conversor LDOCE5 terminou com código {code}")
 
 def _write_unrecoverable_log(registry, source, result, corrupt):
     """Write a private JSONL recovery queue for irrecoverable source media."""
@@ -127,25 +108,10 @@ class _LongmanMediaLoader:
             )
         self.missing = set()
         self.corrupt = {}
-        self.process = subprocess.Popen(
-            [command, str(_longman_source(source))],
-            stdin=subprocess.PIPE,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            text=True,
-            encoding="utf-8",
-            bufsize=1,
-        )
+        self.reader = MediaReaderProcess([command,str(_longman_source(source))])
 
     def __call__(self, archive, name):
-        request = json.dumps({"archive": archive, "name": name}, separators=(",", ":"))
-        self.process.stdin.write(request + "\n")
-        self.process.stdin.flush()
-        line = self.process.stdout.readline()
-        if not line:
-            error = self.process.stderr.read().strip()
-            raise ValueError(error or "O leitor de mídia LDOCE5 terminou inesperadamente.")
-        response = json.loads(line)
+        response = self.reader.request(archive,name)
         if not response.get("ok"):
             detail = response.get("error") or "Falha ao ler recurso LDOCE5."
             if detail.startswith("missing media resource:"):
@@ -161,23 +127,10 @@ class _LongmanMediaLoader:
                 self.corrupt[(archive, name)] = detail
                 return {"unavailable": True, "reason": detail}
             raise ValueError(detail + f" [recurso: {archive}/{name}]")
-        return base64.b64decode(response["data"], validate=True), response["mime"]
+        return self.reader.decode(response)
 
     def close(self):
-        if self.process.poll() is None:
-            try:
-                self.process.stdin.close()
-            except OSError:
-                pass
-            try:
-                self.process.wait(timeout=2)
-            except subprocess.TimeoutExpired:
-                self.process.terminate()
-                try:
-                    self.process.wait(timeout=2)
-                except subprocess.TimeoutExpired:
-                    self.process.kill()
-                    self.process.wait()
+        self.reader.close()
 
 
 class _LegacyProxy:
@@ -277,20 +230,41 @@ def _validate_pickle_value(value, *, depth=0, items=None):
     raise ValueError("Pickle legado contém tipo não permitido: " + type(value).__name__)
 
 
+MAX_PICKLE_BYTES = 2 * 1024 * 1024 * 1024
+
 def _load_legacy_pickle(source, *, json_safe=True):
+    import tempfile
     path = Path(source).expanduser().resolve()
-    raw = path.read_bytes()
-    if len(raw) > 2 * 1024 * 1024 * 1024:
+    if path.stat().st_size > MAX_PICKLE_BYTES:
         raise ValueError("Pickle legado excede 2 GiB.")
-    if path.suffix.lower() in (".pklz", ".gz") or raw.startswith(b"\x1f\x8b"):
+    # Spool large decoded streams to disk rather than allocate an unbounded
+    # gzip result in RAM. Verify the full gzip stream before unpickling.
+    with path.open("rb") as source_stream, tempfile.SpooledTemporaryFile(max_size=8*1024*1024) as raw:
+        magic = source_stream.read(2)
+        source_stream.seek(0)
+        compressed = path.suffix.lower() in (".pklz", ".gz") or magic == b"\x1f\x8b"
+        total = 0
         try:
-            raw = gzip.decompress(raw)
-        except OSError as exc:
+            stream = gzip.GzipFile(fileobj=source_stream) if compressed else source_stream
+            try:
+                while True:
+                    block = stream.read(min(1024*1024, MAX_PICKLE_BYTES-total+1))
+                    if not block:
+                        break
+                    total += len(block)
+                    if total > MAX_PICKLE_BYTES:
+                        raise ValueError("Pickle legado descomprimido excede 2 GiB.")
+                    raw.write(block)
+            finally:
+                if compressed:
+                    stream.close()
+        except (OSError, EOFError) as exc:
             raise ValueError("Arquivo PKLZ/GZip inválido.") from exc
-    try:
-        value = _RestrictedUnpickler(io.BytesIO(raw)).load()
-    except (pickle.UnpicklingError, EOFError, AttributeError, ValueError, TypeError) as exc:
-        raise ValueError("Pickle legado inválido ou não seguro: " + str(exc)) from exc
+        raw.seek(0)
+        try:
+            value = _RestrictedUnpickler(raw).load()
+        except (pickle.UnpicklingError, EOFError, AttributeError, ValueError, TypeError) as exc:
+            raise ValueError("Pickle legado inválido ou não seguro: " + str(exc)) from exc
     _validate_pickle_value(value, items=[0])
     return _json_safe_legacy(value) if json_safe else value
 
