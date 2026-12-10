@@ -1,5 +1,4 @@
 """Ranked lexical search using persistent VLF lookup indexes."""
-from collections import defaultdict
 from contextlib import closing
 import heapq
 from .indexes import fold, grams, require_indexes

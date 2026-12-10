@@ -61,8 +61,7 @@ lista ou desvincular a pasta. Com uma ou mais pastas cadastradas, somente
 os arquivos dessas pastas integram a biblioteca ativa: lista, busca,
 navegação e mídia. Não há fallback à biblioteca local antiga enquanto
 uma pasta estiver cadastrada, inclusive quando estiver vazia ou
-indisponível. Ao desvincular a última pasta, volta a biblioteca local.
-O registro e os arquivos originais são preservados.
+indisponível. Ao desvincular a última pasta, somente eventuais bases VLF3 locais são exibidas. Os arquivos originais não são apagados.
 
 Entre pastas diferentes, a última pasta adicionada tem prioridade
 para identidades repetidas. Dentro da mesma pasta (incluindo subpastas),

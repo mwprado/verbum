@@ -56,6 +56,30 @@ class GtkTests(unittest.TestCase):
             win.on_close()
             win.destroy()
 
+    def test_refresh_button_rebuilds_indexes(self):
+        import sqlite3
+        from verbum.gtk import Application, Window
+        from verbum.indexes import has_indexes
+        with tempfile.TemporaryDirectory() as root:
+            app = Application(root)
+            app.set_application_id("io.github.mwprado.Verbum.TestRefresh")
+            self.assertTrue(app.register(None))
+            seed(app, root, dict(title="Demo",language="en",origin="demo",
+                function="general",license="CC0"), [{"lemma":"sample","definition":"Synthetic entry"}])
+            path = next((Path(root)/"compiled").glob("*.vlf"))
+            with sqlite3.connect(path) as db:
+                db.execute("DROP TABLE vlf_spell_grams")
+            win = Window(app, app.registry)
+            try:
+                win.work = lambda fn, done, **kwargs: done(fn(), None)
+                win.scan_dictionary_folder(str(path.parent))
+                with sqlite3.connect(path) as db:
+                    self.assertTrue(has_indexes(db))
+                self.assertEqual(len(app.registry.list()),1)
+            finally:
+                win.on_close()
+                win.destroy()
+
     def test_book_and_search_modes(self):
         from verbum.gtk import Application, Window
         with tempfile.TemporaryDirectory() as root:
@@ -73,7 +97,7 @@ class GtkTests(unittest.TestCase):
                     function="general", license="CC0"), entries)
             win = Window(app, app.registry)
             try:
-                win.work = lambda fn, done: done(fn(), None)
+                win.work = lambda fn, done, **kwargs: done(fn(), None)
 
                 def assert_detail(lemma, definition):
                     self.assertEqual(win.detail.get_first_child().get_first_child().get_text(), lemma)
@@ -157,7 +181,7 @@ class GtkTests(unittest.TestCase):
                     [{"lemma":"casa", "definition":title}])
             win = Window(app, app.registry)
             try:
-                win.work = lambda fn, done: done(fn(), None)
+                win.work = lambda fn, done, **kwargs: done(fn(), None)
                 win.dictionary.invalidate_headers()
                 rows = [win.dictionary.get_row_at_index(i) for i in range(6)]
                 self.assertEqual([r.category for r in rows],

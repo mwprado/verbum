@@ -41,8 +41,7 @@ restrições anteriores de biblioteca externa. Use compile para produção
 nova. Scripts antigos com verbum import/convert-tei/compile-houaiss
 continuam delegando ao tools quando instalado. Não há importador GTK
 neste release; a futura interface de revisão OCR será desenvolvida
-separadamente. A leitura VLF2 é mantida por compatibilidade; áudio
-legado não incorporado pode requerer o leitor Longman do tools.
+separadamente. Desde o release 85, VLF2 é apenas intermediário da compilação; o leitor aceita VLF3.
 
 ## Revisão lexicográfica e integração local com LLM (release 83)
 
@@ -83,7 +82,7 @@ integração automática de páginas PDF neste release.
     verbum-tools reindex /caminho/*.vlf
     verbum-tools reindex /caminho/*.vlf --output ~/reindexed
 
-O primeiro comando atualiza apenas índices auxiliares no arquivo existente, em transação SQLite. O segundo cria cópias. O XML TEI, recursos, IDs e proveniência não são modificados; VLF continua na versão 3. Novas compilações e revisões já geram os índices. Bases antigas permanecem legíveis com busca ortográfica por streaming, sem cache integral. A navegação por número de página continua disponível (OFFSET somente na chave). Feche o leitor para manutenção em lote. Remover uma obra externa agora a oculta persistentemente; use Restaurar ocultos ou verbum restore-hidden PASTA. Gerações anteriores de reconstruções locais são registradas em retired-generations; nenhum arquivo é apagado automaticamente.
+O primeiro comando atualiza apenas índices auxiliares no arquivo existente, em transação SQLite. O segundo cria cópias. O XML TEI, recursos, IDs e proveniência não são modificados; VLF continua na versão 3. Novas compilações e revisões já geram os índices. A partir do release 85, bases VLF3 sem os índices devem ser atualizadas; não há busca ortográfica por streaming. A navegação por número de página continua disponível (OFFSET somente na chave). Feche o leitor para manutenção em lote. Remover uma obra externa agora a oculta persistentemente; use Restaurar ocultos ou verbum restore-hidden PASTA. Gerações anteriores de reconstruções locais são registradas em retired-generations; nenhum arquivo é apagado automaticamente.
 
 ## Atualização integrada (release 85)
 
