@@ -71,9 +71,7 @@ arbitrariamente. A atualização explícita reconstrói o catálogo da pasta
 em transação única. Remover uma pasta ou dicionário externo só
 desvincula o registro; atualizar pode recadastrar um arquivo externo.
 
-VLF 2 e VLF 3 experimental podem ser lidos em paralelo. O leitor
-TEI é um adaptador do subconjunto gerado pelo conversor atual, não
-um renderizador genérico do TEI P5. O cadastro inspeciona a estrutura,
+A biblioteca de consulta aceita VLF 3 TEI P5. O leitor suporta o subconjunto produzido pelos conversores, não um renderizador genérico TEI. O cadastro inspeciona a estrutura,
 identidade e primeiro verbete, sem certificar validade de todo o XML.
 A interface e CLI usam a mesma resolução de caminhos. O comando
 verbum active-paths exibe os arquivos efetivamente consultados.
@@ -82,3 +80,5 @@ A partir do release 82, as importações e reconstruções pertencem ao
 pacote independente verbum-tools. O leitor não abre BGL, não contém
 controles de importação e não depende de PyGlossary. Cadastre ou
 atualize a pasta de VLFs compilados nas Preferências. Consulte TOOLS.md.
+
+Desde o release 85, Atualizar pasta reconstrói os índices auxiliares dos VLF3 e atualiza o cadastro. Exige acesso de gravação; falhas são relatadas individualmente. A consulta normal continua somente leitura. VLF2 é restrito ao processamento intermediário das ferramentas.

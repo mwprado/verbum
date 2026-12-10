@@ -1,5 +1,8 @@
-"""Persistent, optional VLF lookup accelerators. No canonical data changes."""
+"""Persistent VLF lookup indexes; no changes to canonical entries or resources."""
 import unicodedata
+import sqlite3
+from pathlib import Path
+from contextlib import closing
 
 def fold(text):
     return "".join(c for c in unicodedata.normalize("NFD", text.casefold())
@@ -19,7 +22,14 @@ def tab(text):
     return base.upper() if len(base) == 1 and "a" <= base <= "z" else None
 
 def has_indexes(db):
-    return db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='vlf_spell_words'").fetchone() is not None
+    required = {"vlf_spell_words", "vlf_spell_grams", "vlf_tabs", "vlf_spell_size", "vlf_tab_order", "vlf_entry_order"}
+    objects = {name: owner for name, owner in db.execute(
+        "SELECT name,tbl_name FROM sqlite_master WHERE name LIKE 'vlf_%'")}
+    return required.issubset(objects) and objects["vlf_entry_order"] == "entries"
+
+def require_indexes(db):
+    if not has_indexes(db):
+        raise ValueError("Índices VLF ausentes ou desatualizados. Use Atualizar pasta nas Preferências.")
 
 def build_indexes(db, cancel=None):
     from .core import check_cancel
@@ -28,26 +38,56 @@ def build_indexes(db, cancel=None):
         "DROP TABLE IF EXISTS vlf_spell_grams",
         "DROP TABLE IF EXISTS vlf_spell_words",
         "DROP TABLE IF EXISTS vlf_tabs",
+        "DROP INDEX IF EXISTS vlf_entry_order",
         "CREATE TABLE vlf_spell_words(id INTEGER PRIMARY KEY, normalized TEXT NOT NULL UNIQUE, folded TEXT NOT NULL, size INTEGER NOT NULL)",
         "CREATE TABLE vlf_spell_grams(gram TEXT NOT NULL, word_id INTEGER NOT NULL, PRIMARY KEY(gram,word_id)) WITHOUT ROWID",
         "CREATE TABLE vlf_tabs(entry_id INTEGER PRIMARY KEY, tab TEXT NOT NULL, normalized TEXT NOT NULL, lemma TEXT NOT NULL)",
-        "CREATE INDEX IF NOT EXISTS vlf_entry_order ON entries(normalized,lemma,id)"
+        "CREATE INDEX IF NOT EXISTS entries_normalized ON entries(normalized)",
+        "CREATE INDEX vlf_entry_order ON entries(normalized,lemma,id)"
     ):
         db.execute(sql)
+    words, bigrams = [], []
+    def flush():
+        db.executemany("INSERT INTO vlf_spell_words VALUES (?,?,?,?)", words)
+        db.executemany("INSERT INTO vlf_spell_grams VALUES (?,?)", bigrams)
+        words.clear()
+        bigrams.clear()
     for i, (word,) in enumerate(db.execute("SELECT DISTINCT normalized FROM entries"), 1):
         check_cancel(cancel)
         key = fold(word)
-        # Longer headwords never qualify for the bounded spelling algorithm.
         if not 1 <= len(key) <= 82:
             continue
-        db.execute("INSERT INTO vlf_spell_words VALUES (?,?,?,?)", (i, word, key, len(key)))
-        db.executemany("INSERT INTO vlf_spell_grams VALUES (?,?)", ((g,i) for g in sorted(grams(key))))
+        words.append((i, word, key, len(key)))
+        bigrams.extend((g,i) for g in sorted(grams(key)))
+        if len(words) >= 2048 or len(bigrams) >= 32768:
+            flush()
+    flush()
+    tabs = []
     for rowid, lemma, normalized in db.execute("SELECT id,lemma,normalized FROM entries"):
         check_cancel(cancel)
         letter = tab(lemma)
         if letter is not None:
-            db.execute("INSERT INTO vlf_tabs VALUES (?,?,?,?)", (rowid,letter,normalized,lemma))
+            tabs.append((rowid,letter,normalized,lemma))
+        if len(tabs) >= 4096:
+            db.executemany("INSERT INTO vlf_tabs VALUES (?,?,?,?)", tabs)
+            tabs.clear()
+    db.executemany("INSERT INTO vlf_tabs VALUES (?,?,?,?)", tabs)
     db.execute("CREATE INDEX vlf_spell_size ON vlf_spell_words(size,folded)")
     db.execute("CREATE INDEX vlf_tab_order ON vlf_tabs(tab,normalized,lemma,entry_id)")
     db.execute("INSERT OR REPLACE INTO metadata VALUES ('lookup_indexes','1')")
     return db.execute("SELECT count(*) FROM vlf_spell_words").fetchone()[0]
+
+def rebuild_file(path, cancel=None):
+    """Explicit maintenance of a VLF3 file, atomic per dictionary."""
+    from .core import check_cancel
+    path = Path(path).expanduser().resolve()
+    with closing(sqlite3.connect(path.as_uri()+"?mode=rw", uri=True)) as db:
+        db.execute("BEGIN IMMEDIATE")
+        if db.execute("PRAGMA user_version").fetchone()[0] != 3:
+            raise ValueError("Somente VLF 3 pode ser atualizado.")
+        count = build_indexes(db, cancel)
+        check_cancel(cancel)
+        if db.execute("PRAGMA quick_check").fetchone()[0] != "ok":
+            raise ValueError("Falha de integridade VLF")
+        db.commit()
+        return count

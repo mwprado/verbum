@@ -1266,7 +1266,7 @@ class Window(Adw.ApplicationWindow):
         self.preferences_page = page
         self.preferences.add(page)
         folders = Adw.PreferencesGroup(title="Pastas de dicionários",
-            description="As pastas cadastradas definem a biblioteca ativa (VLF 2 ou VLF 3 TEI P5). Sem pastas, usa a biblioteca local anterior.")
+            description="Biblioteca VLF 3 / TEI P5. Atualizar reconstrói os índices de grafia, navegação e ordenação nos arquivos da pasta.")
         page.add(folders)
         busy = getattr(self, "folder_busy", False)
         add = Adw.ActionRow(title="Adicionar pasta")
@@ -1279,7 +1279,7 @@ class Window(Adw.ApplicationWindow):
             path = item["path"]
             row = Adw.ActionRow(title=GLib.markup_escape_text(path),
                 subtitle=str(item["registered"]) + " dicionário(s)" + ("" if item["available"] else " · Pasta indisponível"))
-            refresh = Gtk.Button(icon_name="view-refresh-symbolic", tooltip_text="Atualizar pasta", valign=Gtk.Align.CENTER, sensitive=not busy)
+            refresh = Gtk.Button(icon_name="view-refresh-symbolic", tooltip_text="Atualizar pasta e reconstruir índices VLF 3", valign=Gtk.Align.CENTER, sensitive=not busy)
             refresh.connect("clicked", lambda _, p=path: self.scan_dictionary_folder(p))
             remove = Gtk.Button(icon_name="list-remove-symbolic", tooltip_text="Desvincular pasta (sem apagar arquivos)", valign=Gtk.Align.CENTER, sensitive=not busy)
             remove.connect("clicked", lambda _, p=path: self.unlink_dictionary_folder(p))
@@ -1300,7 +1300,7 @@ class Window(Adw.ApplicationWindow):
             is_external = m["id"] in external
             kind = " · Pasta externa" if is_external else ""
             if m.get("format_version") == 3:
-                kind += " · VLF 3 experimental"
+                kind += " · VLF 3"
             row = Adw.ActionRow(title=GLib.markup_escape_text(m["title"]),
                                 subtitle=GLib.markup_escape_text(m["language"] + " · " + m["origin"] + kind))
             row.set_tooltip_text(active_paths.get(m["id"], ""))
@@ -1336,6 +1336,8 @@ class Window(Adw.ApplicationWindow):
         if getattr(self, "folder_busy", False):
             return
         self.folder_busy = True
+        self.reset_library_navigation()
+        self.status.set_text("Reconstruindo índices VLF 3…")
         self.populate_preferences()
         def complete(result, error):
             self.folder_busy = False
@@ -1345,14 +1347,14 @@ class Window(Adw.ApplicationWindow):
             if error:
                 self.show_error_dialog("Não foi possível ler a pasta", error, transient=self.preferences or self)
                 return
-            message = f'{len(result["added"])} adicionado(s) · {len(result["already_registered"])} já cadastrado(s) · {len(result["conflicts"])} conflito(s) · {len(result["errors"])} erro(s)'
+            message = f'{len(result["reindexed"])} reindexado(s) · {len(result["added"])} adicionado(s) · {len(result["already_registered"])} já cadastrado(s) · {len(result["conflicts"])} conflito(s) · {len(result["errors"])} erro(s)'
             self.toast_overlay.add_toast(Adw.Toast.new(message))
             details = [item["path"] + "\n" + item["error"] for item in result["errors"]]
             details.extend(item["path"] + "\nIdentidade duplicada na mesma pasta: " + ", ".join(item["registered_paths"])
                            for item in result["conflicts"])
             if details:
                 self.show_error_dialog("Arquivos não vinculados", "\n\n".join(details), transient=self.preferences or self)
-        self.work(lambda: self.registry.scan_folder(path), complete, pool=self.library_pool)
+        self.work(lambda: self.registry.refresh_folder(path), complete, pool=self.library_pool)
 
     def restore_hidden(self,path):
         if getattr(self,"folder_busy",False):
@@ -1471,7 +1473,7 @@ class Window(Adw.ApplicationWindow):
 class Application(Adw.Application):
     def __init__(self, root=None):
         super().__init__(application_id=APP_ID, flags=Gio.ApplicationFlags.NON_UNIQUE)
-        self.registry = Registry(root)
+        self.registry = Registry(root, vlf3_only=True)
 
     def new_window(self):
         window = Window(self, self.registry)

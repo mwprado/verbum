@@ -4,20 +4,16 @@ from contextlib import closing
 from pathlib import Path
 from verbum.core import connect_read
 from verbum.folders import inspect_vlf
-from verbum.indexes import build_indexes
+from verbum.indexes import build_indexes, rebuild_file
 from .review import staged_output
 
 def reindex(source, output=None):
     source = Path(source).expanduser().resolve()
     manifest = inspect_vlf(source)
+    if manifest["format_version"] != 3:
+        raise ValueError("Somente VLF 3 pode ser reindexado.")
     if output is None:
-        # Explicit in-place maintenance, protected by a SQLite transaction.
-        with closing(sqlite3.connect(source.as_uri()+"?mode=rw",uri=True)) as db:
-            db.execute("BEGIN IMMEDIATE")
-            count = build_indexes(db)
-            if db.execute("PRAGMA integrity_check").fetchone()[0] != "ok":
-                raise ValueError("Falha de integridade")
-            db.commit()
+        count = rebuild_file(source)
         target = source
     else:
         target = Path(output).expanduser().resolve()

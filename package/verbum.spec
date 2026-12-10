@@ -6,7 +6,7 @@
 
 Name:           verbum
 Version:        0.5.0
-Release:        84%{?dist}
+Release:        85%{?dist}
 Summary:        Multilingual dictionary and lexical service for GNOME
 
 License:        MIT
@@ -218,6 +218,11 @@ appstream-util validate-relax --nonet %{buildroot}%{_datadir}/metainfo/%{appid}.
 %{python3_sitelib}/verbum/__pycache__/tei.*.pyc
 
 %changelog
+* Thu Dec 10 2026 Moacyr Prado - 0.5.0-85
+- Rebuild persistent VLF3 lookup indexes on library refresh; batch inserts.
+- Require VLF3 in the reader and drop streaming spelling/tab fallbacks.
+- Keep VLF2 only as an internal production intermediate.
+
 * Thu Dec 10 2026 Moacyr Prado - 0.5.0-84
 - Persist spelling and alphabetical indexes; stream legacy fallback without RAM cache.
 - Cancel obsolete searches, isolate worker pools and bound legacy gzip expansion.

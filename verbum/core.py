@@ -102,7 +102,8 @@ def decode_entry(manifest, raw):
 
 
 class Registry:
-    def __init__(self, root=None):
+    def __init__(self, root=None, *, vlf3_only=False):
+        self.vlf3_only = vlf3_only
         self.root = Path(root or default_root()).expanduser().resolve()
         self.root.mkdir(mode=0o700, parents=True, exist_ok=True)
         self.path = self.root / "registry.sqlite"
@@ -140,8 +141,9 @@ class Registry:
                 conn.execute("BEGIN")
                 return self._active_rows(conn)
         if not db.execute("SELECT 1 FROM dictionary_folders LIMIT 1").fetchone():
-            return [(json.loads(raw), Path(path), None) for raw, path in
+            rows = [(json.loads(raw), Path(path), None) for raw, path in
                     db.execute("SELECT manifest,path FROM dictionaries ORDER BY slug")]
+            return [row for row in rows if not self.vlf3_only or row[0].get("format_version") == 3]
         rows = db.execute("""SELECT e.manifest,e.path,e.folder
                              FROM folder_entries e JOIN dictionary_folders f ON e.folder=f.path
                              WHERE NOT EXISTS (SELECT 1 FROM hidden_dictionaries h WHERE h.folder=e.folder AND h.id=e.id)
@@ -151,6 +153,8 @@ class Registry:
             if not Path(path).is_file():
                 continue
             manifest = json.loads(raw)
+            if manifest.get("format_version") != 3:
+                continue
             if manifest["id"] in ids or manifest["slug"] in slugs:
                 continue
             ids.add(manifest["id"])
@@ -186,9 +190,12 @@ class Registry:
     def external_ids(self):
         return {m["id"] for m, _, folder in self._active_rows() if folder is not None}
 
-    def scan_folder(self, folder):
+    def scan_folder(self, folder, *, rebuild=False):
         from .folders import scan_folder
-        return scan_folder(self, folder)
+        return scan_folder(self, folder, rebuild=rebuild)
+
+    def refresh_folder(self, folder):
+        return self.scan_folder(folder, rebuild=True)
 
     def remove_folder(self, folder):
         path = str(Path(folder).expanduser().resolve())
@@ -382,15 +389,11 @@ class Registry:
                     else "ORDER BY normalized,lemma,id LIMIT 1"
                 )
 
-                if db.execute("SELECT 1 FROM sqlite_master WHERE name='vlf_tabs' AND type='table'").fetchone():
-                    order = ("t.normalized DESC,t.lemma DESC,t.entry_id DESC" if edge == "last"
-                             else "t.normalized,t.lemma,t.entry_id")
-                    row = db.execute(f"SELECT e.id,e.{column} FROM vlf_tabs t JOIN entries e ON e.id=t.entry_id WHERE t.tab=? ORDER BY {order} LIMIT 1", (index,)).fetchone()
-                else:
-                    # For unindexed VLFs scan only lightweight headword columns,
-                    # not the XML/payload of every rejected candidate.
-                    db.create_function("vlf_tab", 1, lexical_index, deterministic=True)
-                    row = db.execute(f"SELECT id,{column} FROM entries WHERE vlf_tab(lemma)=? " + order, (index,)).fetchone()
+                from .indexes import require_indexes
+                require_indexes(db)
+                order = ("t.normalized DESC,t.lemma DESC,t.entry_id DESC" if edge == "last"
+                         else "t.normalized,t.lemma,t.entry_id")
+                row = db.execute(f"SELECT e.id,e.{column} FROM vlf_tabs t JOIN entries e ON e.id=t.entry_id WHERE t.tab=? ORDER BY {order} LIMIT 1", (index,)).fetchone()
 
             elif entry_id is None:
                 row = db.execute(

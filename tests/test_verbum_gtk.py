@@ -1,6 +1,15 @@
 import os
 import tempfile
 import unittest
+from pathlib import Path
+from verbum.core import Registry
+from verbum.tei import convert_dictionary
+
+def seed(app, root, metadata, entries):
+    builder = Registry(Path(root)/"builder")
+    result = builder.import_entries(metadata, entries)
+    convert_dictionary(builder,result["slug"],Path(root)/"compiled")
+    app.registry.scan_folder(Path(root)/"compiled")
 
 @unittest.skipUnless(os.environ.get("VERBUM_GTK_TEST") == "1", "requires GTK display")
 class GtkTests(unittest.TestCase):
@@ -11,7 +20,7 @@ class GtkTests(unittest.TestCase):
             app = Application(root)
             app.set_application_id("io.github.mwprado.Verbum.Test" + self._testMethodName.replace("_", ""))
             self.assertTrue(app.register(None))
-            app.registry.import_entries(dict(title="Demo", language="en", origin="demo",
+            seed(app, root, dict(title="Demo", language="en", origin="demo",
                 function="general", license="CC0"), [{"lemma":"sample","definition":"Synthetic entry"}])
             win = Window(app, app.registry)
             self.assertIsNotNone(win.dictionary.get_row_at_index(0))
@@ -60,7 +69,7 @@ class GtkTests(unittest.TestCase):
                 ("beta", [{"lemma":"casa", "definition":"Edifício da segunda fonte."},
                           {"lemma":"casamento", "definition":"União conjugal."}]),
             ):
-                app.registry.import_entries(dict(title=origin, language="pt-br", origin=origin,
+                seed(app, root, dict(title=origin, language="pt-br", origin=origin,
                     function="general", license="CC0"), entries)
             win = Window(app, app.registry)
             try:
@@ -142,7 +151,7 @@ class GtkTests(unittest.TestCase):
                 ("Trilíngue", "tri", "pt-br", "bilingual", ["en", "fr"]),
                 ("Fonte", "source", "und", "unknown", []),
             ):
-                app.registry.import_entries(
+                seed(app, root, 
                     dict(title=title, origin=origin, language=language, function=function,
                          languages=languages, license="CC0"),
                     [{"lemma":"casa", "definition":title}])

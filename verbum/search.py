@@ -2,7 +2,7 @@
 from collections import defaultdict
 from contextlib import closing
 import heapq
-from .indexes import fold, grams, has_indexes
+from .indexes import fold, grams, require_indexes
 
 def distance(a, b):
     """Optimal string alignment distance, including adjacent transposition."""
@@ -29,7 +29,7 @@ def distance(a, b):
 
 
 def similar(path, key, limit=20, cancel=None, db=None):
-    """Bounded SQL candidate selection; legacy VLFs use a streaming fallback."""
+    """Bounded SQL candidate selection from persistent indexes."""
     from .core import connect_read, check_cancel
     query = fold(key)
     if not 3 <= len(query) <= 80:
@@ -41,52 +41,32 @@ def similar(path, key, limit=20, cancel=None, db=None):
         with closing(connect_read(path, cancel=cancel)) as conn:
             return similar(path, key, limit, cancel, conn)
     check_cancel(cancel)
-    if has_indexes(db):
-        placeholders = ",".join("?" for _ in qgrams)
-        if len(query) <= 4:
-            # Short words can have no shared bigram. Group by folded spelling
-            # so alternate accented forms cannot consume the candidate budget.
-            sql = f"""SELECT w.folded,count(DISTINCT g.gram) AS score
-                      FROM vlf_spell_words w LEFT JOIN vlf_spell_grams g
-                      ON g.word_id=w.id AND g.gram IN ({placeholders})
-                      WHERE w.size BETWEEN ? AND ? GROUP BY w.folded
-                      ORDER BY score DESC,abs(length(w.folded)-?),w.folded LIMIT 4000"""
-        else:
-            sql = f"""SELECT w.folded,count(DISTINCT g.gram) AS score
-                      FROM vlf_spell_grams g JOIN vlf_spell_words w ON w.id=g.word_id
-                      WHERE g.gram IN ({placeholders}) AND w.size BETWEEN ? AND ?
-                      GROUP BY w.folded
-                      ORDER BY score DESC,abs(length(w.folded)-?),w.folded LIMIT 4000"""
-        candidates = (row[0] for row in db.execute(sql, (*sorted(qgrams),lo,hi,len(query))))
-        def originals(word):
-            return (r[0] for r in db.execute("SELECT normalized FROM vlf_spell_words WHERE size=? AND folded=?", (len(word),word)))
-        ranked = []
-        for word in candidates:
-            check_cancel(cancel)
-            d = distance(query,word)
-            if d <= threshold:
-                ranked.extend((d,w) for w in originals(word) if w != key and not w.startswith(key))
-        return heapq.nsmallest(limit, ranked)
-    # Old bases remain readable, but no per-dictionary Python index is retained.
-    # Bound Python memory even on very large legacy dictionaries.
-    def candidates():
-        for (word,) in db.execute("SELECT DISTINCT normalized FROM entries"):
-            check_cancel(cancel)
-            folded = fold(word)
-            if lo <= len(folded) <= hi:
-                overlap = len(qgrams & grams(folded))
-                if overlap or len(query) <= 4:
-                    yield (-overlap,abs(len(folded)-len(query)),folded,word)
+    require_indexes(db)
+    placeholders = ",".join("?" for _ in qgrams)
+    if len(query) <= 4:
+        # Short words can have no shared bigram. Group by folded spelling
+        # so alternate accented forms cannot consume the candidate budget.
+        sql = f"""SELECT w.folded,count(DISTINCT g.gram) AS score
+                  FROM vlf_spell_words w LEFT JOIN vlf_spell_grams g
+                  ON g.word_id=w.id AND g.gram IN ({placeholders})
+                  WHERE w.size BETWEEN ? AND ? GROUP BY w.folded
+                  ORDER BY score DESC,abs(length(w.folded)-?),w.folded LIMIT 4000"""
+    else:
+        sql = f"""SELECT w.folded,count(DISTINCT g.gram) AS score
+                  FROM vlf_spell_grams g JOIN vlf_spell_words w ON w.id=g.word_id
+                  WHERE g.gram IN ({placeholders}) AND w.size BETWEEN ? AND ?
+                  GROUP BY w.folded
+                  ORDER BY score DESC,abs(length(w.folded)-?),w.folded LIMIT 4000"""
+    candidates = (row[0] for row in db.execute(sql, (*sorted(qgrams),lo,hi,len(query))))
+    def originals(word):
+        return (r[0] for r in db.execute("SELECT normalized FROM vlf_spell_words WHERE size=? AND folded=?", (len(word),word)))
     ranked = []
-    distances = {}
-    for _,_,folded,word in heapq.nsmallest(4000,candidates()):
+    for word in candidates:
         check_cancel(cancel)
-        if folded not in distances:
-            distances[folded] = distance(query,folded)
-        d = distances[folded]
-        if d <= threshold and word != key and not word.startswith(key):
-            ranked.append((d,word))
-    return heapq.nsmallest(limit,ranked)
+        d = distance(query,word)
+        if d <= threshold:
+            ranked.extend((d,w) for w in originals(word) if w != key and not w.startswith(key))
+    return heapq.nsmallest(limit, ranked)
 
 
 def _query_terms(key):

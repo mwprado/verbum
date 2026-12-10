@@ -1,4 +1,4 @@
-"""Register compiled dictionaries in place. Never write to external VLF files."""
+"""Register VLF3 dictionaries; rebuild auxiliary indexes on explicit refresh."""
 import json
 import os
 import sqlite3
@@ -6,6 +6,7 @@ from contextlib import closing
 from pathlib import Path
 
 from .core import connect_read, manifest_info
+from .indexes import has_indexes, rebuild_file
 
 
 def inspect_vlf(path):
@@ -38,11 +39,11 @@ def inspect_vlf(path):
         return manifest
 
 
-def scan_folder(registry, folder):
+def scan_folder(registry, folder, *, rebuild=False):
     path = Path(folder).expanduser().resolve()
     if not path.is_dir():
         raise ValueError("Pasta não encontrada: " + str(path))
-    result = {"folder": str(path), "added": [], "already_registered": [], "conflicts": [], "errors": []}
+    result = {"folder": str(path), "added": [], "already_registered": [], "conflicts": [], "errors": [], "reindexed": []}
     def walk_error(exc):
         result["errors"].append({"path": str(exc.filename), "error": str(exc)})
     candidates = []
@@ -53,7 +54,10 @@ def scan_folder(registry, folder):
     valid = []
     for candidate in sorted(candidates):
         try:
-            valid.append((candidate, inspect_vlf(candidate)))
+            manifest = inspect_vlf(candidate)
+            if manifest["format_version"] != 3:
+                raise ValueError("VLF 2 não é mais aceito na biblioteca. Compile em VLF 3.")
+            valid.append((candidate, manifest))
         except (OSError, sqlite3.Error, ValueError, TypeError, KeyError, AttributeError) as exc:
             result["errors"].append({"path": str(candidate), "error": str(exc)})
     # Do not choose arbitrarily between two editions of the same identity
@@ -73,13 +77,33 @@ def scan_folder(registry, folder):
     # A missing/unreadable tree is not a successful empty refresh.
     if not path.is_dir() or any(item["path"] == str(path) for item in result["errors"]):
         raise ValueError("Pasta indisponível durante a leitura: " + str(path))
+    ready = []
+    for candidate, manifest in unique:
+        try:
+            if rebuild:
+                count = rebuild_file(candidate)
+                result["reindexed"].append({"path":str(candidate),"indexed_words":count})
+            with closing(connect_read(candidate)) as vlf:
+                if not has_indexes(vlf):
+                    raise ValueError("Índices ausentes. Use Atualizar pasta.")
+            ready.append((candidate,manifest))
+        except (OSError,sqlite3.Error,ValueError) as exc:
+            result["errors"].append({"path":str(candidate),"error":str(exc)})
+            # A read-only or temporarily locked but already indexed VLF3
+            # remains usable; the failed refresh is still reported.
+            try:
+                with closing(connect_read(candidate)) as vlf:
+                    if has_indexes(vlf):
+                        ready.append((candidate,manifest))
+            except (OSError,sqlite3.Error,ValueError):
+                pass
     with closing(sqlite3.connect(registry.path)) as db:
         db.execute("BEGIN IMMEDIATE")
         previous = {row[0]: (row[1], row[2], row[3]) for row in db.execute(
             "SELECT path,id,slug,manifest FROM folder_entries WHERE folder=?", (str(path),))}
         db.execute("INSERT OR IGNORE INTO dictionary_folders VALUES (?)", (str(path),))
         db.execute("DELETE FROM folder_entries WHERE folder=?", (str(path),))
-        for candidate, manifest in unique:
+        for candidate, manifest in ready:
             raw = json.dumps(manifest, ensure_ascii=False)
             db.execute("INSERT INTO folder_entries VALUES (?,?,?,?,?)",
                        (str(path), str(candidate), manifest["id"], manifest["slug"], raw))

@@ -84,3 +84,7 @@ integração automática de páginas PDF neste release.
     verbum-tools reindex /caminho/*.vlf --output ~/reindexed
 
 O primeiro comando atualiza apenas índices auxiliares no arquivo existente, em transação SQLite. O segundo cria cópias. O XML TEI, recursos, IDs e proveniência não são modificados; VLF continua na versão 3. Novas compilações e revisões já geram os índices. Bases antigas permanecem legíveis com busca ortográfica por streaming, sem cache integral. A navegação por número de página continua disponível (OFFSET somente na chave). Feche o leitor para manutenção em lote. Remover uma obra externa agora a oculta persistentemente; use Restaurar ocultos ou verbum restore-hidden PASTA. Gerações anteriores de reconstruções locais são registradas em retired-generations; nenhum arquivo é apagado automaticamente.
+
+## Atualização integrada (release 85)
+
+Preferências → Dicionários → Atualizar pasta e `verbum refresh-folder PASTA` reconstróem os índices auxiliares dos VLF3 encontrados, em transação por arquivo, e atualizam o cadastro. Ao adicionar uma pasta, a mesma manutenção é executada. A escrita é explícita, exige acesso de gravação e não altera os verbetes TEI, recursos ou proveniência. Se o arquivo já possui índices mas não permite gravação, permanece disponível e o erro é relatado; bases sem índices que não puderem ser atualizadas não entram no cadastro. Arquivos VLF2 não entram na biblioteca; o VLF2 intermediário permanece somente no fluxo de produção dos adaptadores ainda não nativos. Não há mais fallback de grafia em memória ou streaming.

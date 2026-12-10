@@ -14,7 +14,7 @@ from verbum.importers import _load_legacy_pickle
 from verbum_tools.reindex import reindex
 
 class AuditFixTests(unittest.TestCase):
-    def test_indexes_and_read_only_fallback(self):
+    def test_indexes_and_explicit_refresh(self):
         with tempfile.TemporaryDirectory() as tmp:
             root=Path(tmp)
             reg=Registry(root/"r")
@@ -30,8 +30,9 @@ class AuditFixTests(unittest.TestCase):
                 db.execute("DROP TABLE vlf_spell_grams")
                 db.execute("DROP TABLE vlf_spell_words")
                 db.execute("DROP TABLE vlf_tabs")
-            self.assertIn("casa",[h["entry"]["lemma"] for h in reg.search("csa")])
-            reindex(path)
+            with self.assertRaisesRegex(ValueError,"Atualizar"):
+                reg.search("csa")
+            self.assertEqual(len(reg.refresh_folder(path.parent)["reindexed"]),1)
             self.assertIn("casa",[h["entry"]["lemma"] for h in reg.search("csa")])
             with sqlite3.connect(path) as db:
                 self.assertEqual(db.execute("SELECT id,lemma,xml FROM entries ORDER BY id").fetchall(),original)

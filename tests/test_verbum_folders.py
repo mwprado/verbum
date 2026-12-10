@@ -7,40 +7,35 @@ from verbum.tei import convert_dictionary
 
 
 class FolderTests(unittest.TestCase):
-    def test_external_v2_and_v3_read_only(self):
+    def test_vlf3_only_refresh_and_hidden(self):
+        import sqlite3
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             src = Registry(root / "source")
             original = src.import_entries(dict(title="Demo", origin="demo", language="pt-br",
-                function="general", license="CC0"), [
-                {"lemma": "água", "definition": "líquido"},
-                {"lemma": "árvore", "definition": "planta"}])
+                function="general", license="CC0"), [{"lemma":"água","definition":"líquido"}])
             v3 = convert_dictionary(src, original["slug"], root / "compiled")
-            target = Registry(root / "target")
-            result = target.scan_folder(root / "compiled")
+            path = Path(v3["path"])
+            target = Registry(root / "target", vlf3_only=True)
+            self.assertEqual(len(target.refresh_folder(Path(original["path"]).parent)["errors"]),1)
+            self.assertFalse(target.list())
+            with sqlite3.connect(path) as db:
+                before = db.execute("SELECT * FROM entries").fetchall()
+                db.execute("DROP TABLE vlf_spell_grams")
+                db.execute("DROP TABLE vlf_spell_words")
+                db.execute("DROP TABLE vlf_tabs")
+            result = target.refresh_folder(path.parent)
+            self.assertEqual(len(result["reindexed"]), 1)
             self.assertEqual(len(result["added"]), 1)
-            self.assertEqual(target.list()[0]["format_version"], 3)
             self.assertEqual(target.search("água", mode="exact")[0]["entry"]["senses"][0]["definitions"], ["líquido"])
-            self.assertEqual(target.search("árvore", mode="smart")[0]["entry"]["lemma"], "árvore")
-            self.assertEqual(target.search("planta", mode="fulltext")[0]["entry"]["lemma"], "árvore")
-            self.assertEqual(target.browse(original["slug"])["total"], 2)
-            self.assertEqual(target.browse_entry(original["slug"])["entry"]["lemma"], "água")
-            self.assertEqual(len(target.browse_window(original["slug"])["hits"]), 2)
-            self.assertEqual(len(target.scan_folder(Path(original["path"]).parent)["added"]), 1)
-            self.assertEqual(target.dictionary(original["slug"])[1], Path(original["path"]))
-            self.assertEqual(target.remove_folder(root / "compiled"), 1)
-            self.assertTrue(Path(v3["path"]).exists())
-            self.assertEqual(len(target.scan_folder(Path(original["path"]).parent)["already_registered"]), 1)
-            self.assertEqual(target.search("água", mode="exact")[0]["entry"]["definition"], "líquido")
+            self.assertEqual(target.browse_entry(original["slug"],letter="A")["entry"]["lemma"],"água")
+            with sqlite3.connect(path) as db:
+                self.assertEqual(db.execute("SELECT * FROM entries").fetchall(),before)
             target.remove_dictionary(original["slug"])
-            self.assertTrue(Path(original["path"]).exists())
+            target.refresh_folder(path.parent)
             self.assertFalse(target.list())
-            target.scan_folder(Path(original["path"]).parent)
-            self.assertFalse(target.list())
-            self.assertEqual(target.restore_hidden(Path(original["path"]).parent), 1)
+            self.assertEqual(target.restore_hidden(path.parent),1)
             self.assertTrue(target.list())
-            Path(original["path"]).unlink()
-            self.assertFalse(target.list())
 
     def test_selected_folder_excludes_managed_and_reads_xml_not_json(self):
         import sqlite3
@@ -87,8 +82,9 @@ class FolderTests(unittest.TestCase):
             folder.mkdir()
             first = folder / "a.vlf"
             second = folder / "b.vlf"
-            shutil.copyfile(original["path"], first)
-            shutil.copyfile(original["path"], second)
+            v3 = convert_dictionary(src, original["slug"], root / "source-v3")
+            shutil.copyfile(v3["path"], first)
+            shutil.copyfile(v3["path"], second)
             reg = Registry(root / "registry")
             self.assertEqual(len(reg.scan_folder(folder)["conflicts"]), 2)
             self.assertEqual(reg.active_paths(), [])

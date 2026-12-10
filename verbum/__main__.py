@@ -66,9 +66,9 @@ def main(argv=None):
             from .desktop import install_desktop
             install_desktop()
             return 0
-        registry = Registry(args.root)
+        registry = Registry(args.root, vlf3_only=True)
         if args.command in ("add-folder", "refresh-folder"):
-            result = registry.scan_folder(args.directory)
+            result = registry.refresh_folder(args.directory)
             print(json.dumps(result, ensure_ascii=False, indent=2))
             return int(bool(result["errors"]))
         elif args.command == "remove-folder":
