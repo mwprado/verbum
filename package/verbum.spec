@@ -6,7 +6,7 @@
 
 Name:           verbum
 Version:        0.5.0
-Release:        86%{?dist}
+Release:        87%{?dist}
 Summary:        Multilingual dictionary and lexical service for GNOME
 
 License:        MIT
@@ -218,6 +218,9 @@ appstream-util validate-relax --nonet %{buildroot}%{_datadir}/metainfo/%{appid}.
 %{python3_sitelib}/verbum/__pycache__/tei.*.pyc
 
 %changelog
+* Fri Dec 11 2026 Moacyr Prado - 0.5.0-87
+- Compact folder maintenance menu, confirm writes, report progress and cancel per-file transactions.
+
 * Fri Dec 11 2026 Moacyr Prado - 0.5.0-86
 - Separate read-only folder refresh from explicit Rebuild indexes action.
 - Regenerate spelling, alphabetical and full-text indexes from canonical VLF3 entries.

@@ -5,7 +5,7 @@ import sqlite3
 from contextlib import closing
 from pathlib import Path
 
-from .core import connect_read, manifest_info
+from .core import connect_read, manifest_info, ImportCancelled
 from .indexes import has_indexes, rebuild_file
 
 
@@ -39,20 +39,31 @@ def inspect_vlf(path):
         return manifest
 
 
-def scan_folder(registry, folder, *, rebuild=False):
+def scan_folder(registry, folder, *, rebuild=False, cancel=None, progress=None):
     path = Path(folder).expanduser().resolve()
     if not path.is_dir():
         raise ValueError("Pasta não encontrada: " + str(path))
     result = {"folder": str(path), "added": [], "already_registered": [], "conflicts": [], "errors": [], "reindexed": []}
+    result.update(cancelled=False, total=0)
+    def cancelled():
+        return cancel is not None and cancel.is_set()
+    def stop_discovery():
+        result["cancelled"] = True
+        result["active"] = registry.active_paths()
+        return result
     def walk_error(exc):
         result["errors"].append({"path": str(exc.filename), "error": str(exc)})
     candidates = []
     for directory, dirs, files in os.walk(path, followlinks=False, onerror=walk_error):
+        if cancelled():
+            return stop_discovery()
         dirs[:] = sorted(d for d in dirs if not Path(directory, d).is_symlink())
         candidates.extend(Path(directory, name) for name in sorted(files)
                           if name.lower().endswith(".vlf") and not Path(directory, name).is_symlink())
     valid = []
     for candidate in sorted(candidates):
+        if cancelled():
+            return stop_discovery()
         try:
             valid.append((candidate, inspect_vlf(candidate)))
         except (OSError, sqlite3.Error, ValueError, TypeError, KeyError, AttributeError) as exc:
@@ -75,13 +86,23 @@ def scan_folder(registry, folder, *, rebuild=False):
     if not path.is_dir() or any(item["path"] == str(path) for item in result["errors"]):
         raise ValueError("Pasta indisponível durante a leitura: " + str(path))
     ready = []
-    for candidate, manifest in unique:
+    result["total"] = len(unique)
+    for current, (candidate, manifest) in enumerate(unique, 1):
+        if cancelled():
+            result["cancelled"] = True
         try:
-            if rebuild:
-                count = rebuild_file(candidate)
-                result["reindexed"].append({"path":str(candidate),"indexed_words":count})
+            if rebuild and not result["cancelled"]:
+                if progress is not None:
+                    progress(current, len(unique), manifest["title"])
+                try:
+                    count = rebuild_file(candidate, cancel=cancel)
+                    result["reindexed"].append({"path":str(candidate),"indexed_words":count})
+                except ImportCancelled:
+                    result["cancelled"] = True
             with closing(connect_read(candidate)) as vlf:
                 if not has_indexes(vlf):
+                    if result["cancelled"]:
+                        continue
                     raise ValueError("Índices ausentes. Use Reconstruir índices nas Preferências.")
             ready.append((candidate,manifest))
         except (OSError,sqlite3.Error,ValueError) as exc:

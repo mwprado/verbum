@@ -138,6 +138,9 @@ class Window(Adw.ApplicationWindow):
         self.toast_overlay.set_child(outer)
         self.set_content(self.toast_overlay)
         self.preferences = None
+        self.rebuild_cancel = None
+        self.rebuild_dialog = None
+        self.maintenance_text = ""
         self.history = []
         self.history_position = -1
         self.restoring_history = False
@@ -182,6 +185,12 @@ class Window(Adw.ApplicationWindow):
         self.status.set_margin_top(8)
         self.status.set_margin_bottom(12)
         left.append(self.status)
+        self.maintenance_bar, self.maintenance_label, self.maintenance_cancel = self.make_maintenance_bar()
+        self.maintenance_bar.set_margin_start(12)
+        self.maintenance_bar.set_margin_end(12)
+        self.maintenance_bar.set_margin_bottom(12)
+        self.maintenance_bar.set_visible(False)
+        left.append(self.maintenance_bar)
         right = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, hexpand=True)
         self.pane.set_end_child(right)
         header = Adw.HeaderBar()
@@ -1248,6 +1257,38 @@ class Window(Adw.ApplicationWindow):
         if stream is self.audio and stream.get_error():
             self.status.set_text(str(stream.get_error()))
 
+    def make_maintenance_bar(self):
+        bar = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        status = label("", "dim-label")
+        status.set_selectable(False)
+        status.set_hexpand(True)
+        bar.append(status)
+        cancel = button("Cancelar", self.cancel_rebuild)
+        cancel.set_valign(Gtk.Align.CENTER)
+        bar.append(cancel)
+        return bar, status, cancel
+
+    def show_maintenance(self, text, *, cancelling=False):
+        self.maintenance_text = text
+        self.maintenance_label.set_text(text)
+        self.maintenance_bar.set_visible(bool(text))
+        self.maintenance_cancel.set_sensitive(not cancelling)
+        if getattr(self, "preference_maintenance", None) is not None:
+            bar, status, cancel = self.preference_maintenance
+            status.set_text(text)
+            bar.set_visible(bool(text))
+            cancel.set_sensitive(not cancelling)
+
+    def cancel_rebuild(self, *_):
+        if self.rebuild_cancel is not None:
+            self.rebuild_cancel.set()
+            self.show_maintenance("Cancelando…", cancelling=True)
+
+    def rebuild_progress(self, event, current, total, title):
+        if not self.closed and self.rebuild_cancel is event and not event.is_set():
+            self.show_maintenance(f"Reconstruindo índices · {current} de {total}\n{title}")
+        return GLib.SOURCE_REMOVE
+
     def show_preferences(self, *_):
         if self.preferences is None:
             self.preferences = Adw.PreferencesWindow(transient_for=self, modal=False,
@@ -1268,6 +1309,14 @@ class Window(Adw.ApplicationWindow):
         folders = Adw.PreferencesGroup(title="Pastas de dicionários",
             description="Biblioteca VLF 3 · TEI P5. Atualizar verifica os arquivos da pasta. Reconstruir índices refaz as estruturas de pesquisa e navegação.")
         page.add(folders)
+        self.preference_maintenance = self.make_maintenance_bar()
+        maintenance, status, cancel = self.preference_maintenance
+        maintenance.set_margin_top(6)
+        maintenance.set_margin_bottom(6)
+        folders.add(maintenance)
+        status.set_text(self.maintenance_text)
+        maintenance.set_visible(bool(self.maintenance_text))
+        cancel.set_sensitive(self.rebuild_cancel is not None and not self.rebuild_cancel.is_set())
         busy = getattr(self, "folder_busy", False)
         add = Adw.ActionRow(title="Adicionar pasta")
         control = button("Selecionar", lambda *_: self.choose_dictionary_folder())
@@ -1281,15 +1330,19 @@ class Window(Adw.ApplicationWindow):
                 subtitle=str(item["registered"]) + " dicionário(s)" + ("" if item["available"] else " · Pasta indisponível"))
             refresh = Gtk.Button(icon_name="view-refresh-symbolic", tooltip_text="Atualizar pasta", valign=Gtk.Align.CENTER, sensitive=not busy)
             refresh.connect("clicked", lambda _, p=path: self.scan_dictionary_folder(p))
-            rebuild = Gtk.Button(label="Reconstruir índices", tooltip_text="Reconstruir índices de busca e navegação dos dicionários", valign=Gtk.Align.CENTER, sensitive=not busy)
-            rebuild.connect("clicked", lambda _, p=path: self.rebuild_dictionary_indexes(p))
+            menu = Gtk.MenuButton(icon_name="view-more-symbolic", tooltip_text="Manutenção da pasta", valign=Gtk.Align.CENTER, sensitive=not busy)
+            popover = Gtk.Popover()
+            actions = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+            for title, callback in (("Reconstruir índices", self.rebuild_dictionary_indexes), ("Restaurar ocultos", self.restore_hidden)):
+                control = button(title, lambda _, p=path, pop=popover, cb=callback: (pop.popdown(), cb(p)))
+                control.add_css_class("flat")
+                actions.append(control)
+            popover.set_child(actions)
+            menu.set_popover(popover)
             remove = Gtk.Button(icon_name="list-remove-symbolic", tooltip_text="Desvincular pasta (sem apagar arquivos)", valign=Gtk.Align.CENTER, sensitive=not busy)
             remove.connect("clicked", lambda _, p=path: self.unlink_dictionary_folder(p))
-            restore = Gtk.Button(icon_name="view-reveal-symbolic", tooltip_text="Restaurar dicionários ocultos", valign=Gtk.Align.CENTER, sensitive=not busy)
-            restore.connect("clicked", lambda _, p=path: self.restore_hidden(p))
             row.add_suffix(refresh)
-            row.add_suffix(rebuild)
-            row.add_suffix(restore)
+            row.add_suffix(menu)
             row.add_suffix(remove)
             folders.add(row)
         snapshot = self.registry._active_rows()
@@ -1334,17 +1387,40 @@ class Window(Adw.ApplicationWindow):
         self.update_history_buttons()
 
     def rebuild_dictionary_indexes(self, path):
-        self.scan_dictionary_folder(path, rebuild=True)
+        if getattr(self, "folder_busy", False) or self.rebuild_dialog is not None:
+            return
+        dialog = Adw.MessageDialog(transient_for=self.preferences or self,
+            heading="Reconstruir índices?",
+            body="Isto grava nos arquivos VLF da pasta e pode demorar. Os verbetes e a mídia não serão alterados. Se cancelar, a reconstrução em andamento será desfeita; os dicionários concluídos permanecerão atualizados.\n\n" + str(path))
+        dialog.add_response("cancel", "Cancelar")
+        dialog.add_response("rebuild", "Reconstruir")
+        dialog.set_response_appearance("rebuild", Adw.ResponseAppearance.SUGGESTED)
+        dialog.set_default_response("cancel")
+        dialog.set_close_response("cancel")
+        self.rebuild_dialog = dialog
+        def response(_, choice):
+            self.rebuild_dialog = None
+            if choice == "rebuild" and not self.closed:
+                self.scan_dictionary_folder(path, rebuild=True)
+        dialog.connect("response", response)
+        dialog.present()
 
     def scan_dictionary_folder(self, path, *, rebuild=False):
         if getattr(self, "folder_busy", False):
             return
         self.folder_busy = True
         self.reset_library_navigation()
-        self.status.set_text("Reconstruindo índices…" if rebuild else "Atualizando pasta…")
+        event = threading.Event() if rebuild else None
+        self.rebuild_cancel = event
+        if rebuild:
+            self.show_maintenance("Preparando reconstrução…")
+        else:
+            self.status.set_text("Atualizando pasta…")
         self.populate_preferences()
         def complete(result, error):
             self.folder_busy = False
+            self.rebuild_cancel = None
+            self.show_maintenance("")
             self.reset_library_navigation()
             self.refresh_dictionaries()
             self.populate_preferences()
@@ -1353,15 +1429,22 @@ class Window(Adw.ApplicationWindow):
                 return
             message = f'{len(result["added"])} adicionado(s) · {len(result["already_registered"])} já cadastrado(s) · {len(result["conflicts"])} conflito(s) · {len(result["errors"])} erro(s)'
             if rebuild:
-                message = f'{len(result["reindexed"])} reindexado(s) · ' + message
+                if result["cancelled"]:
+                    message = f'Reconstrução cancelada · {len(result["reindexed"])} de {result["total"]} concluído(s)'
+                else:
+                    message = f'{len(result["reindexed"])} de {result["total"]} reindexado(s) · ' + message
             self.toast_overlay.add_toast(Adw.Toast.new(message))
             details = [item["path"] + "\n" + item["error"] for item in result["errors"]]
             details.extend(item["path"] + "\nIdentidade duplicada na mesma pasta: " + ", ".join(item["registered_paths"])
                            for item in result["conflicts"])
             if details:
                 self.show_error_dialog("Ocorrências na biblioteca", "\n\n".join(details), transient=self.preferences or self)
-        operation = self.registry.rebuild_folder_indexes if rebuild else self.registry.refresh_folder
-        self.work(lambda: operation(path), complete, pool=self.library_pool)
+        def operation():
+            if rebuild:
+                return self.registry.rebuild_folder_indexes(path, cancel=event,
+                    progress=lambda current,total,title: GLib.idle_add(self.rebuild_progress,event,current,total,title))
+            return self.registry.refresh_folder(path)
+        self.work(operation, complete, pool=self.library_pool)
 
     def restore_hidden(self,path):
         if getattr(self,"folder_busy",False):
@@ -1465,6 +1548,11 @@ class Window(Adw.ApplicationWindow):
 
     def on_close(self, *_):
         self.closed = True
+        if self.rebuild_cancel is not None:
+            self.rebuild_cancel.set()
+        if self.rebuild_dialog is not None:
+            self.rebuild_dialog.destroy()
+            self.rebuild_dialog = None
         if self.preferences is not None:
             self.preferences.destroy()
             self.preferences = None

@@ -98,14 +98,26 @@ def rebuild_file(path, cancel=None):
     """Explicit maintenance of a VLF3 file, atomic per dictionary."""
     from .core import check_cancel
     path = Path(path).expanduser().resolve()
+    check_cancel(cancel)
     with closing(sqlite3.connect(path.as_uri()+"?mode=rw", uri=True)) as db:
-        db.execute("BEGIN IMMEDIATE")
-        if db.execute("PRAGMA user_version").fetchone()[0] != 3:
-            raise ValueError("Somente VLF 3 pode ser atualizado.")
-        count = build_indexes(db, cancel)
-        rebuild_search_index(db,cancel)
-        check_cancel(cancel)
-        if db.execute("PRAGMA quick_check").fetchone()[0] != "ok":
-            raise ValueError("Falha de integridade VLF")
-        db.commit()
-        return count
+        if cancel is not None:
+            db.set_progress_handler(lambda: int(cancel.is_set()), 1000)
+        try:
+            db.execute("BEGIN IMMEDIATE")
+            if db.execute("PRAGMA user_version").fetchone()[0] != 3:
+                raise ValueError("Somente VLF 3 pode ser atualizado.")
+            count = build_indexes(db, cancel)
+            rebuild_search_index(db, cancel)
+            check_cancel(cancel)
+            if db.execute("PRAGMA quick_check").fetchone()[0] != "ok":
+                raise ValueError("Falha de integridade VLF")
+            check_cancel(cancel)
+            db.commit()
+            return count
+        except sqlite3.OperationalError:
+            check_cancel(cancel)
+            raise
+        finally:
+            db.set_progress_handler(None, 0)
+            if db.in_transaction:
+                db.rollback()

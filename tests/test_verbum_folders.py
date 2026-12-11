@@ -101,3 +101,38 @@ class FolderTests(unittest.TestCase):
             reg.scan_folder(folder)
             self.assertEqual(reg.folders()[0]["registered"], 0)
             self.assertEqual(reg.active_paths(), [])
+
+    def test_cancel_rebuild_rolls_back_current_file(self):
+        import sqlite3
+        import threading
+        from unittest.mock import patch
+        from verbum.indexes import rebuild_file, rebuild_search_index
+        from verbum.core import ImportCancelled
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            reg = Registry(root/"registry")
+            meta = dict(title="Demo",origin="demo",language="pt-br",function="general",license="CC0")
+            for origin in ("a","b","c"):
+                m = reg.import_entries(dict(meta,origin=origin),[{"lemma":"casa","definition":"texto"}])
+                convert_dictionary(reg,m["slug"],root/"compiled")
+            files = sorted((root/"compiled").glob("*.vlf"))
+            event = threading.Event()
+            calls = []
+            with sqlite3.connect(files[1]) as db:
+                original = db.execute("SELECT * FROM search_index").fetchall()
+            def interrupt(db, cancel):
+                if len(calls)==2:
+                    db.execute("DROP TABLE search_index")
+                    event.set()
+                    raise ImportCancelled("cancelled")
+                rebuild_search_index(db,cancel)
+            with patch("verbum.indexes.rebuild_search_index",side_effect=interrupt):
+                result = reg.rebuild_folder_indexes(root/"compiled",cancel=event,progress=lambda *args: calls.append(args))
+            self.assertTrue(result["cancelled"])
+            self.assertEqual(len(result["reindexed"]),1)
+            self.assertEqual(len(calls),2)
+            self.assertEqual(calls[0][:2],(1,3))
+            self.assertEqual(calls[1][:2],(2,3))
+            with sqlite3.connect(files[1]) as db:
+                self.assertEqual(db.execute("SELECT * FROM search_index").fetchall(),original)
+                self.assertEqual(db.execute("PRAGMA integrity_check").fetchone()[0],"ok")

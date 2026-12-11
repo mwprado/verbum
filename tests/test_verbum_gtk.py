@@ -81,15 +81,21 @@ class GtkTests(unittest.TestCase):
                     while child is not None:
                         yield from walk(child)
                         child = child.get_next_sibling()
-                controls = [w for w in walk(win.preferences_page) if isinstance(w,Gtk.Button)]
-                rebuild = next(w for w in controls if w.get_label() == "Reconstruir índices")
+                def rebuild_control():
+                    menu = next(w for w in walk(win.preferences_page) if isinstance(w,Gtk.MenuButton) and w.get_tooltip_text()=="Manutenção da pasta")
+                    return next(w for w in walk(menu.get_popover()) if isinstance(w,Gtk.Button) and w.get_label()=="Reconstruir índices")
                 with patch.object(win,"show_error_dialog"):
                     win.scan_dictionary_folder(str(path.parent))
                 with sqlite3.connect(path) as db:
                     self.assertFalse(has_indexes(db))
                 # Refresh rebuilt the preferences page: locate the live button.
-                rebuild = next(w for w in walk(win.preferences_page) if isinstance(w,Gtk.Button) and w.get_label() == "Reconstruir índices")
-                rebuild.emit("clicked")
+                rebuild_control().emit("clicked")
+                self.assertIsNotNone(win.rebuild_dialog)
+                win.rebuild_dialog.response("cancel")
+                with sqlite3.connect(path) as db:
+                    self.assertFalse(has_indexes(db))
+                rebuild_control().emit("clicked")
+                win.rebuild_dialog.response("rebuild")
                 with sqlite3.connect(path) as db:
                     self.assertTrue(has_indexes(db))
                 self.assertEqual(len(app.registry.list()),1)

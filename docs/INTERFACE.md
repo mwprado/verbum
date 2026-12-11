@@ -80,3 +80,5 @@ controles de importação e não depende de PyGlossary. Cadastre ou
 atualize a pasta de VLFs compilados nas Preferências. Consulte TOOLS.md.
 
 Desde o release 86, Atualizar pasta apenas verifica os arquivos e atualiza o cadastro em modo somente leitura. O botão Reconstruir índices refaz os índices de grafia, navegação, ordenação e texto integral (FTS5), em transação por arquivo. Exige acesso de gravação; falhas são relatadas individualmente. A consulta normal continua somente leitura. VLF 3 é o formato definitivo da biblioteca.
+
+A manutenção de índices fica no menu de três pontos da pasta, com confirmação de escrita. Durante a operação, a barra de manutenção indica a obra e a posição no lote, tanto na janela principal quanto nas Preferências. Cancelar interrompe a operação em curso e reverte sua transação; obras já concluídas permanecem atualizadas.

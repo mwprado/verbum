@@ -190,17 +190,17 @@ class Registry:
     def external_ids(self):
         return {m["id"] for m, _, folder in self._active_rows() if folder is not None}
 
-    def scan_folder(self, folder, *, rebuild=False):
+    def scan_folder(self, folder, *, rebuild=False, cancel=None, progress=None):
         from .folders import scan_folder
-        return scan_folder(self, folder, rebuild=rebuild)
+        return scan_folder(self, folder, rebuild=rebuild, cancel=cancel, progress=progress)
 
     def refresh_folder(self, folder):
         """Refresh registrations without writing to dictionary files."""
         return self.scan_folder(folder)
 
-    def rebuild_folder_indexes(self, folder):
-        """Explicitly rebuild persistent indexes, then refresh registrations."""
-        return self.scan_folder(folder, rebuild=True)
+    def rebuild_folder_indexes(self, folder, *, cancel=None, progress=None):
+        """Rebuild per file, reporting progress and cooperative cancellation."""
+        return self.scan_folder(folder, rebuild=True, cancel=cancel, progress=progress)
 
     def remove_folder(self, folder):
         path = str(Path(folder).expanduser().resolve())
