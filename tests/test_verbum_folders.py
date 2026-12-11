@@ -25,10 +25,17 @@ class FolderTests(unittest.TestCase):
                 db.execute("DROP TABLE vlf_spell_words")
                 db.execute("DROP TABLE vlf_tabs")
             result = target.refresh_folder(path.parent)
+            self.assertEqual(len(result["reindexed"]), 0)
+            self.assertEqual(len(result["errors"]), 1)
+            self.assertFalse(target.list())
+            with sqlite3.connect(path) as db:
+                self.assertIsNone(db.execute("SELECT 1 FROM sqlite_master WHERE name=\'vlf_spell_grams\'").fetchone())
+            result = target.rebuild_folder_indexes(path.parent)
             self.assertEqual(len(result["reindexed"]), 1)
             self.assertEqual(len(result["added"]), 1)
             self.assertEqual(target.search("água", mode="exact")[0]["entry"]["senses"][0]["definitions"], ["líquido"])
             self.assertEqual(target.browse_entry(original["slug"],letter="A")["entry"]["lemma"],"água")
+            self.assertEqual(len(target.search("líquido",mode="fulltext")),1)
             with sqlite3.connect(path) as db:
                 self.assertEqual(db.execute("SELECT * FROM entries").fetchall(),before)
             target.remove_dictionary(original["slug"])

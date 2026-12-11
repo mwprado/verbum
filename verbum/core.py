@@ -195,6 +195,11 @@ class Registry:
         return scan_folder(self, folder, rebuild=rebuild)
 
     def refresh_folder(self, folder):
+        """Refresh registrations without writing to dictionary files."""
+        return self.scan_folder(folder)
+
+    def rebuild_folder_indexes(self, folder):
+        """Explicitly rebuild persistent indexes, then refresh registrations."""
         return self.scan_folder(folder, rebuild=True)
 
     def remove_folder(self, folder):

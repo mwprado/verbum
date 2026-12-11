@@ -1,4 +1,4 @@
-"""Register VLF3 dictionaries; rebuild auxiliary indexes on explicit refresh."""
+"""Register VLF3 dictionaries; write only during explicit index maintenance."""
 import json
 import os
 import sqlite3
@@ -12,8 +12,8 @@ from .indexes import has_indexes, rebuild_file
 def inspect_vlf(path):
     with closing(connect_read(path)) as db:
         version = db.execute("PRAGMA user_version").fetchone()[0]
-        if version not in (2, 3):
-            raise ValueError("Versão VLF não suportada: " + str(version))
+        if version != 3:
+            raise ValueError("Formato incompatível. O Verbum utiliza exclusivamente VLF 3.")
         objects = dict(db.execute("SELECT name,type FROM sqlite_master WHERE name IN ('metadata','entries','resources','search_index')"))
         if any(objects.get(name) != "table" for name in ("metadata", "entries", "resources", "search_index")):
             raise ValueError("Estrutura VLF incompleta")
@@ -26,7 +26,7 @@ def inspect_vlf(path):
         checked = manifest_info(manifest)
         if checked["id"] != manifest["id"] or checked["slug"] != manifest.get("slug"):
             raise ValueError("Identidade VLF inconsistente")
-        column = "xml" if version == 3 else "payload"
+        column = "xml"
         fields = {row[1] for row in db.execute("PRAGMA table_info(entries)")}
         if not {"id", "lemma", "normalized", "language", column}.issubset(fields):
             raise ValueError("Colunas VLF incompletas")
@@ -54,10 +54,7 @@ def scan_folder(registry, folder, *, rebuild=False):
     valid = []
     for candidate in sorted(candidates):
         try:
-            manifest = inspect_vlf(candidate)
-            if manifest["format_version"] != 3:
-                raise ValueError("VLF 2 não é mais aceito na biblioteca. Compile em VLF 3.")
-            valid.append((candidate, manifest))
+            valid.append((candidate, inspect_vlf(candidate)))
         except (OSError, sqlite3.Error, ValueError, TypeError, KeyError, AttributeError) as exc:
             result["errors"].append({"path": str(candidate), "error": str(exc)})
     # Do not choose arbitrarily between two editions of the same identity
@@ -85,12 +82,12 @@ def scan_folder(registry, folder, *, rebuild=False):
                 result["reindexed"].append({"path":str(candidate),"indexed_words":count})
             with closing(connect_read(candidate)) as vlf:
                 if not has_indexes(vlf):
-                    raise ValueError("Índices ausentes. Use Atualizar pasta.")
+                    raise ValueError("Índices ausentes. Use Reconstruir índices nas Preferências.")
             ready.append((candidate,manifest))
         except (OSError,sqlite3.Error,ValueError) as exc:
             result["errors"].append({"path":str(candidate),"error":str(exc)})
             # A read-only or temporarily locked but already indexed VLF3
-            # remains usable; the failed refresh is still reported.
+            # remains usable; the maintenance failure is still reported.
             try:
                 with closing(connect_read(candidate)) as vlf:
                     if has_indexes(vlf):

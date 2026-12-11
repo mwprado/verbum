@@ -29,7 +29,7 @@ def has_indexes(db):
 
 def require_indexes(db):
     if not has_indexes(db):
-        raise ValueError("Índices VLF ausentes ou desatualizados. Use Atualizar pasta nas Preferências.")
+        raise ValueError("Índices VLF ausentes ou desatualizados. Use Reconstruir índices nas Preferências.")
 
 def build_indexes(db, cancel=None):
     from .core import check_cancel
@@ -77,6 +77,23 @@ def build_indexes(db, cancel=None):
     db.execute("INSERT OR REPLACE INTO metadata VALUES ('lookup_indexes','1')")
     return db.execute("SELECT count(*) FROM vlf_spell_words").fetchone()[0]
 
+def rebuild_search_index(db, cancel=None):
+    from .core import check_cancel
+    from .tei_reader import parse_entry
+    db.execute("DROP TABLE IF EXISTS search_index")
+    db.execute("CREATE VIRTUAL TABLE search_index USING fts5(lemma,body,tokenize='unicode61 remove_diacritics 0')")
+    batch = []
+    for rowid, lemma, xml in db.execute("SELECT id,lemma,xml FROM entries ORDER BY id"):
+        check_cancel(cancel)
+        root = parse_entry(xml)
+        batch.append((rowid,lemma," ".join(root.itertext())))
+        if len(batch) >= 1024:
+            db.executemany("INSERT INTO search_index(rowid,lemma,body) VALUES (?,?,?)",batch)
+            batch.clear()
+    db.executemany("INSERT INTO search_index(rowid,lemma,body) VALUES (?,?,?)",batch)
+    if db.execute("SELECT count(*) FROM search_index").fetchone()[0] != db.execute("SELECT count(*) FROM entries").fetchone()[0]:
+        raise ValueError("Índice de texto incompleto")
+
 def rebuild_file(path, cancel=None):
     """Explicit maintenance of a VLF3 file, atomic per dictionary."""
     from .core import check_cancel
@@ -86,6 +103,7 @@ def rebuild_file(path, cancel=None):
         if db.execute("PRAGMA user_version").fetchone()[0] != 3:
             raise ValueError("Somente VLF 3 pode ser atualizado.")
         count = build_indexes(db, cancel)
+        rebuild_search_index(db,cancel)
         check_cancel(cancel)
         if db.execute("PRAGMA quick_check").fetchone()[0] != "ok":
             raise ValueError("Falha de integridade VLF")

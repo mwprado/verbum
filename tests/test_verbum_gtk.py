@@ -56,7 +56,7 @@ class GtkTests(unittest.TestCase):
             win.on_close()
             win.destroy()
 
-    def test_refresh_button_rebuilds_indexes(self):
+    def test_rebuild_indexes_button(self):
         import sqlite3
         from verbum.gtk import Application, Window
         from verbum.indexes import has_indexes
@@ -72,7 +72,24 @@ class GtkTests(unittest.TestCase):
             win = Window(app, app.registry)
             try:
                 win.work = lambda fn, done, **kwargs: done(fn(), None)
-                win.scan_dictionary_folder(str(path.parent))
+                from gi.repository import Gtk
+                from unittest.mock import patch
+                win.show_preferences()
+                def walk(widget):
+                    yield widget
+                    child = widget.get_first_child()
+                    while child is not None:
+                        yield from walk(child)
+                        child = child.get_next_sibling()
+                controls = [w for w in walk(win.preferences_page) if isinstance(w,Gtk.Button)]
+                rebuild = next(w for w in controls if w.get_label() == "Reconstruir índices")
+                with patch.object(win,"show_error_dialog"):
+                    win.scan_dictionary_folder(str(path.parent))
+                with sqlite3.connect(path) as db:
+                    self.assertFalse(has_indexes(db))
+                # Refresh rebuilt the preferences page: locate the live button.
+                rebuild = next(w for w in walk(win.preferences_page) if isinstance(w,Gtk.Button) and w.get_label() == "Reconstruir índices")
+                rebuild.emit("clicked")
                 with sqlite3.connect(path) as db:
                     self.assertTrue(has_indexes(db))
                 self.assertEqual(len(app.registry.list()),1)

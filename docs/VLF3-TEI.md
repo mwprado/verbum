@@ -1,4 +1,4 @@
-# VLF 3 — TEI P5 staging
+# VLF 3 — TEI P5
 
 Baseline TEI P5 4.12.0 (namespace http://www.tei-c.org/ns/1.0).
 Use TEI Lex-0 as lexicographic guidance, not as a restriction on the
@@ -50,7 +50,7 @@ original payload is retained verbatim.
 
 ## Activation gates
 
-Do not register staged VLF 3 files in the current VLF 2 reader.
+Register compiled VLF 3 files through Preferences. Use Rebuild indexes when maintenance is needed.
 Before activation, implement the XML reader and resource resolution,
 validate against the official schema and inspect representative
 entries for every dictionary family. Implement and test rollback.

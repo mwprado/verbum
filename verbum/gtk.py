@@ -1266,7 +1266,7 @@ class Window(Adw.ApplicationWindow):
         self.preferences_page = page
         self.preferences.add(page)
         folders = Adw.PreferencesGroup(title="Pastas de dicionários",
-            description="Biblioteca VLF 3 / TEI P5. Atualizar reconstrói os índices de grafia, navegação e ordenação nos arquivos da pasta.")
+            description="Biblioteca VLF 3 · TEI P5. Atualizar verifica os arquivos da pasta. Reconstruir índices refaz as estruturas de pesquisa e navegação.")
         page.add(folders)
         busy = getattr(self, "folder_busy", False)
         add = Adw.ActionRow(title="Adicionar pasta")
@@ -1279,13 +1279,16 @@ class Window(Adw.ApplicationWindow):
             path = item["path"]
             row = Adw.ActionRow(title=GLib.markup_escape_text(path),
                 subtitle=str(item["registered"]) + " dicionário(s)" + ("" if item["available"] else " · Pasta indisponível"))
-            refresh = Gtk.Button(icon_name="view-refresh-symbolic", tooltip_text="Atualizar pasta e reconstruir índices VLF 3", valign=Gtk.Align.CENTER, sensitive=not busy)
+            refresh = Gtk.Button(icon_name="view-refresh-symbolic", tooltip_text="Atualizar pasta", valign=Gtk.Align.CENTER, sensitive=not busy)
             refresh.connect("clicked", lambda _, p=path: self.scan_dictionary_folder(p))
+            rebuild = Gtk.Button(label="Reconstruir índices", tooltip_text="Reconstruir índices de busca e navegação dos dicionários", valign=Gtk.Align.CENTER, sensitive=not busy)
+            rebuild.connect("clicked", lambda _, p=path: self.rebuild_dictionary_indexes(p))
             remove = Gtk.Button(icon_name="list-remove-symbolic", tooltip_text="Desvincular pasta (sem apagar arquivos)", valign=Gtk.Align.CENTER, sensitive=not busy)
             remove.connect("clicked", lambda _, p=path: self.unlink_dictionary_folder(p))
             restore = Gtk.Button(icon_name="view-reveal-symbolic", tooltip_text="Restaurar dicionários ocultos", valign=Gtk.Align.CENTER, sensitive=not busy)
             restore.connect("clicked", lambda _, p=path: self.restore_hidden(p))
             row.add_suffix(refresh)
+            row.add_suffix(rebuild)
             row.add_suffix(restore)
             row.add_suffix(remove)
             folders.add(row)
@@ -1299,8 +1302,6 @@ class Window(Adw.ApplicationWindow):
         for m in manifests:
             is_external = m["id"] in external
             kind = " · Pasta externa" if is_external else ""
-            if m.get("format_version") == 3:
-                kind += " · VLF 3"
             row = Adw.ActionRow(title=GLib.markup_escape_text(m["title"]),
                                 subtitle=GLib.markup_escape_text(m["language"] + " · " + m["origin"] + kind))
             row.set_tooltip_text(active_paths.get(m["id"], ""))
@@ -1332,12 +1333,15 @@ class Window(Adw.ApplicationWindow):
         self.show_empty()
         self.update_history_buttons()
 
-    def scan_dictionary_folder(self, path):
+    def rebuild_dictionary_indexes(self, path):
+        self.scan_dictionary_folder(path, rebuild=True)
+
+    def scan_dictionary_folder(self, path, *, rebuild=False):
         if getattr(self, "folder_busy", False):
             return
         self.folder_busy = True
         self.reset_library_navigation()
-        self.status.set_text("Reconstruindo índices VLF 3…")
+        self.status.set_text("Reconstruindo índices…" if rebuild else "Atualizando pasta…")
         self.populate_preferences()
         def complete(result, error):
             self.folder_busy = False
@@ -1347,14 +1351,17 @@ class Window(Adw.ApplicationWindow):
             if error:
                 self.show_error_dialog("Não foi possível ler a pasta", error, transient=self.preferences or self)
                 return
-            message = f'{len(result["reindexed"])} reindexado(s) · {len(result["added"])} adicionado(s) · {len(result["already_registered"])} já cadastrado(s) · {len(result["conflicts"])} conflito(s) · {len(result["errors"])} erro(s)'
+            message = f'{len(result["added"])} adicionado(s) · {len(result["already_registered"])} já cadastrado(s) · {len(result["conflicts"])} conflito(s) · {len(result["errors"])} erro(s)'
+            if rebuild:
+                message = f'{len(result["reindexed"])} reindexado(s) · ' + message
             self.toast_overlay.add_toast(Adw.Toast.new(message))
             details = [item["path"] + "\n" + item["error"] for item in result["errors"]]
             details.extend(item["path"] + "\nIdentidade duplicada na mesma pasta: " + ", ".join(item["registered_paths"])
                            for item in result["conflicts"])
             if details:
-                self.show_error_dialog("Arquivos não vinculados", "\n\n".join(details), transient=self.preferences or self)
-        self.work(lambda: self.registry.refresh_folder(path), complete, pool=self.library_pool)
+                self.show_error_dialog("Ocorrências na biblioteca", "\n\n".join(details), transient=self.preferences or self)
+        operation = self.registry.rebuild_folder_indexes if rebuild else self.registry.refresh_folder
+        self.work(lambda: operation(path), complete, pool=self.library_pool)
 
     def restore_hidden(self,path):
         if getattr(self,"folder_busy",False):
@@ -1373,7 +1380,7 @@ class Window(Adw.ApplicationWindow):
         if getattr(self, "folder_busy", False):
             return
         dialog = Adw.MessageDialog(transient_for=self.preferences or self, heading="Desvincular pasta?",
-            body=path + "\n\nSomente os registros serão removidos. Os arquivos VLF permanecerão no disco. Se for a última pasta, a biblioteca local será reativada.")
+            body=path + "\n\nSomente os registros serão removidos. Os arquivos VLF permanecerão no disco.")
         dialog.add_response("cancel", "Cancelar")
         dialog.add_response("remove", "Desvincular")
         dialog.set_close_response("cancel")

@@ -39,7 +39,7 @@ def main(argv=None):
             p.add_argument("query")
             p.add_argument("--mode", choices=["smart", "prefix", "exact", "fulltext"], default="smart")
             p.add_argument("--limit", type=int, default=50)
-    for name in ("add-folder", "refresh-folder", "remove-folder"):
+    for name in ("add-folder", "refresh-folder", "rebuild-indexes", "remove-folder"):
         folder = sub.add_parser(name)
         folder.add_argument("directory")
     restore = sub.add_parser("restore-hidden", help="Restore hidden dictionaries in a registered folder")
@@ -67,8 +67,9 @@ def main(argv=None):
             install_desktop()
             return 0
         registry = Registry(args.root, vlf3_only=True)
-        if args.command in ("add-folder", "refresh-folder"):
-            result = registry.refresh_folder(args.directory)
+        if args.command in ("add-folder", "refresh-folder", "rebuild-indexes"):
+            operation = registry.rebuild_folder_indexes if args.command == "rebuild-indexes" else registry.refresh_folder
+            result = operation(args.directory)
             print(json.dumps(result, ensure_ascii=False, indent=2))
             return int(bool(result["errors"]))
         elif args.command == "remove-folder":

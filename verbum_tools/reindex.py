@@ -1,10 +1,10 @@
-"""Add optional lookup indexes to an existing VLF3 without recompilation."""
+"""Rebuild lookup and text indexes of VLF3 without recompilation."""
 import sqlite3
 from contextlib import closing
 from pathlib import Path
 from verbum.core import connect_read
 from verbum.folders import inspect_vlf
-from verbum.indexes import build_indexes, rebuild_file
+from verbum.indexes import build_indexes, rebuild_file, rebuild_search_index
 from .review import staged_output
 
 def reindex(source, output=None):
@@ -22,6 +22,7 @@ def reindex(source, output=None):
                 src.backup(db)
                 db.execute("BEGIN IMMEDIATE")
                 count = build_indexes(db)
+                rebuild_search_index(db)
                 if db.execute("PRAGMA integrity_check").fetchone()[0] != "ok":
                     raise ValueError("Falha de integridade")
                 db.commit()

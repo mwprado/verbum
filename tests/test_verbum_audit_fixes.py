@@ -30,9 +30,9 @@ class AuditFixTests(unittest.TestCase):
                 db.execute("DROP TABLE vlf_spell_grams")
                 db.execute("DROP TABLE vlf_spell_words")
                 db.execute("DROP TABLE vlf_tabs")
-            with self.assertRaisesRegex(ValueError,"Atualizar"):
+            with self.assertRaisesRegex(ValueError,"Reconstruir"):
                 reg.search("csa")
-            self.assertEqual(len(reg.refresh_folder(path.parent)["reindexed"]),1)
+            self.assertEqual(len(reg.rebuild_folder_indexes(path.parent)["reindexed"]),1)
             self.assertIn("casa",[h["entry"]["lemma"] for h in reg.search("csa")])
             with sqlite3.connect(path) as db:
                 self.assertEqual(db.execute("SELECT id,lemma,xml FROM entries ORDER BY id").fetchall(),original)

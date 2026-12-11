@@ -50,8 +50,7 @@ permanecem e percorrem os resultados. Limpar a consulta restaura a
 posição de leitura. Ctrl+F focaliza o campo. Cada resultado global
 identifica a sua fonte. O conteúdo lexical não é fundido.
 
-A interface não altera o esquema VLF, nem a semântica da busca,
-e não introduz trigramas.
+A consulta não modifica os arquivos VLF. A manutenção explícita reconstrói apenas os índices derivados do conteúdo canônico.
 
 ## Pastas de dicionários compilados
 
@@ -68,7 +67,7 @@ para identidades repetidas. Dentro da mesma pasta (incluindo subpastas),
 duplicatas de slug ou UUID são sinalizadas e não selecionadas
 arbitrariamente. A atualização explícita reconstrói o catálogo da pasta
 em transação única. Remover uma pasta ou dicionário externo só
-desvincula o registro; atualizar pode recadastrar um arquivo externo.
+desvincula o registro ou oculta a obra. Atualizar não restaura obras ocultas; utilize Restaurar ocultos.
 
 A biblioteca de consulta aceita VLF 3 TEI P5. O leitor suporta o subconjunto produzido pelos conversores, não um renderizador genérico TEI. O cadastro inspeciona a estrutura,
 identidade e primeiro verbete, sem certificar validade de todo o XML.
@@ -80,4 +79,4 @@ pacote independente verbum-tools. O leitor não abre BGL, não contém
 controles de importação e não depende de PyGlossary. Cadastre ou
 atualize a pasta de VLFs compilados nas Preferências. Consulte TOOLS.md.
 
-Desde o release 85, Atualizar pasta reconstrói os índices auxiliares dos VLF3 e atualiza o cadastro. Exige acesso de gravação; falhas são relatadas individualmente. A consulta normal continua somente leitura. VLF2 é restrito ao processamento intermediário das ferramentas.
+Desde o release 86, Atualizar pasta apenas verifica os arquivos e atualiza o cadastro em modo somente leitura. O botão Reconstruir índices refaz os índices de grafia, navegação, ordenação e texto integral (FTS5), em transação por arquivo. Exige acesso de gravação; falhas são relatadas individualmente. A consulta normal continua somente leitura. VLF 3 é o formato definitivo da biblioteca.
