@@ -6,7 +6,7 @@
 
 Name:           verbum
 Version:        0.5.0
-Release:        87%{?dist}
+Release:        88%{?dist}
 Summary:        Multilingual dictionary and lexical service for GNOME
 
 License:        MIT
@@ -40,7 +40,7 @@ Requires:       gobject-introspection
 Requires:       python3-cairo
 Requires:       %{name}-core = %{version}-%{release}
 Requires:       gtk4
-Requires:       libadwaita
+Requires:       libadwaita >= 1.4
 Requires:       gstreamer1
 Requires:       gstreamer1-plugins-base
 Requires:       gstreamer1-plugins-good
@@ -218,6 +218,11 @@ appstream-util validate-relax --nonet %{buildroot}%{_datadir}/metainfo/%{appid}.
 %{python3_sitelib}/verbum/__pycache__/tei.*.pyc
 
 %changelog
+* Fri Dec 11 2026 Moacyr Prado - 0.5.0-88
+- Adaptive native split views and single header; accessible category icons and aligned alphabet grid.
+- Add history/entry shortcuts, copy complete projected entry, reading zoom and serif option.
+- Mark UI strings for gettext translation.
+
 * Fri Dec 11 2026 Moacyr Prado - 0.5.0-87
 - Compact folder maintenance menu, confirm writes, report progress and cancel per-file transactions.
 

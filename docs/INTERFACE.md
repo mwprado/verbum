@@ -82,3 +82,9 @@ atualize a pasta de VLFs compilados nas Preferências. Consulte TOOLS.md.
 Desde o release 86, Atualizar pasta apenas verifica os arquivos e atualiza o cadastro em modo somente leitura. O botão Reconstruir índices refaz os índices de grafia, navegação, ordenação e texto integral (FTS5), em transação por arquivo. Exige acesso de gravação; falhas são relatadas individualmente. A consulta normal continua somente leitura. VLF 3 é o formato definitivo da biblioteca.
 
 A manutenção de índices fica no menu de três pontos da pasta, com confirmação de escrita. Durante a operação, a barra de manutenção indica a obra e a posição no lote, tanto na janela principal quanto nas Preferências. Cancelar interrompe a operação em curso e reverte sua transação; obras já concluídas permanecem atualizadas.
+
+## Layout adaptável e leitura (release 88)
+
+Dois Adw.OverlaySplitView substituem os Gtk.Paned fixos. Abaixo de 980sp o painel de dicionários recolhe; abaixo de 740sp, o de verbetes também. O cabeçalho único permite reabrir ambos. A lista mantém 27 teclas alfabéticas em três linhas de nove, com Início/Fim para a letra atual. Ícones por categoria usam formas diferentes e cores da paleta libadwaita, sem depender apenas da cor.
+
+Alt+Esquerda/Direita navega no histórico; Ctrl+PgUp/PgDn percorre verbetes; Esc limpa a busca; Ctrl+F focaliza a busca. Ctrl+Shift+C copia o conteúdo textual projetado e a fonte, sem áudio ou imagens binários. Ctrl+/− altera o tamanho da leitura de 80 a 200%; Ctrl+0 restaura. O menu contém os controles de zoom e fonte com serifa. Preferências de leitura são locais à janela nesta versão. A interface começa a marcar mensagens estáticas com gettext; catálogos de tradução e a internacionalização integral dos textos dinâmicos ficam para etapa posterior.
