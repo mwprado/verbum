@@ -20,7 +20,7 @@ from .taxonomy import (
 )
 
 APP_ID = "io.github.mwprado.Verbum"
-_ = gettext.translation("verbum", localedir="/usr/share/locale", fallback=True).gettext
+tr = gettext.translation("verbum", localedir="/usr/share/locale", fallback=True).gettext
 
 CATEGORY_ICONS = {
     "general": "x-office-address-book-symbolic",
@@ -175,7 +175,7 @@ class Window(Adw.ApplicationWindow):
         self.sidebar = left
         left.add_css_class("sidebar")
         self.pane.set_sidebar(left)
-        sidebar_title = label(_("Dicionários"), "heading")
+        sidebar_title = label(tr("Dicionários"), "heading")
         sidebar_title.set_margin_start(12)
         sidebar_title.set_margin_top(10)
         sidebar_title.set_selectable(False)
@@ -187,7 +187,7 @@ class Window(Adw.ApplicationWindow):
         sc = scroll(self.dictionary)
         sc.set_vexpand(True)
         left.append(sc)
-        self.status = label(_("Consulte os dicionários locais."), "dim-label")
+        self.status = label(tr("Consulte os dicionários locais."), "dim-label")
         self.status.set_selectable(False)
         self.status.set_margin_start(12)
         self.status.set_margin_end(12)
@@ -204,13 +204,13 @@ class Window(Adw.ApplicationWindow):
         self.pane.set_content(right)
         header = Adw.HeaderBar()
         self.header = header
-        self.back = Gtk.Button(icon_name="go-previous-symbolic", tooltip_text=_("Voltar no histórico (Alt+←)"), sensitive=False)
-        self.forward = Gtk.Button(icon_name="go-next-symbolic", tooltip_text=_("Avançar no histórico (Alt+→)"), sensitive=False)
+        self.back = Gtk.Button(icon_name="go-previous-symbolic", tooltip_text=tr("Voltar no histórico (Alt+←)"), sensitive=False)
+        self.forward = Gtk.Button(icon_name="go-next-symbolic", tooltip_text=tr("Avançar no histórico (Alt+→)"), sensitive=False)
         self.back.connect("clicked", lambda *_: self.navigate_history(-1))
         self.forward.connect("clicked", lambda *_: self.navigate_history(1))
         header.pack_start(self.back)
         header.pack_start(self.forward)
-        self.search = Gtk.SearchEntry(placeholder_text=_("Buscar verbetes"),
+        self.search = Gtk.SearchEntry(placeholder_text=tr("Buscar verbetes"),
                                       hexpand=True, width_chars=12)
         self.search.set_max_width_chars(32)
         header.set_title_widget(self.search)
@@ -241,24 +241,24 @@ class Window(Adw.ApplicationWindow):
             self.update_reading_style()
         serif_action.connect("activate", toggle_serif)
         self.add_action(serif_action)
-        self.toggle_dictionaries = Gtk.ToggleButton(icon_name="sidebar-show-symbolic", tooltip_text=_("Mostrar dicionários"), active=True)
+        self.toggle_dictionaries = Gtk.ToggleButton(icon_name="sidebar-show-symbolic", tooltip_text=tr("Mostrar dicionários"), active=True)
         self.pane.bind_property("show-sidebar", self.toggle_dictionaries, "active", 3)
         header.pack_start(self.toggle_dictionaries)
-        self.toggle_words = Gtk.ToggleButton(icon_name="view-list-symbolic", tooltip_text=_("Mostrar verbetes"), active=True)
+        self.toggle_words = Gtk.ToggleButton(icon_name="view-list-symbolic", tooltip_text=tr("Mostrar verbetes"), active=True)
         header.pack_start(self.toggle_words)
         for items in [
-            [(_("Nova janela"), "win.new-window")],
-            [(_("Copiar verbete"), "win.copy-entry")],
-            [(_("Aumentar texto"), "win.zoom-in"), (_("Diminuir texto"), "win.zoom-out"), (_("Restaurar zoom"), "win.zoom-reset"), (_("Fonte com serifa"), "win.serif")],
-            [(_("Tela cheia"), "win.fullscreen")],
-            [(_("Preferências"), "win.preferences"), (_("Sobre o Verbum"), "win.about")],
+            [(tr("Nova janela"), "win.new-window")],
+            [(tr("Copiar verbete"), "win.copy-entry")],
+            [(tr("Aumentar texto"), "win.zoom-in"), (tr("Diminuir texto"), "win.zoom-out"), (tr("Restaurar zoom"), "win.zoom-reset"), (tr("Fonte com serifa"), "win.serif")],
+            [(tr("Tela cheia"), "win.fullscreen")],
+            [(tr("Preferências"), "win.preferences"), (tr("Sobre o Verbum"), "win.about")],
         ]:
             section = Gio.Menu()
             for title, action in items:
                 section.append(title, action)
             menu.append_section(None, section)
         self.menu_button = Gtk.MenuButton(icon_name="open-menu-symbolic", menu_model=menu,
-                                          tooltip_text=_("Menu principal"))
+                                          tooltip_text=tr("Menu principal"))
         header.pack_end(self.menu_button)
         outer.prepend(header)
         # Search is always in the native header bar.  Only the scope row
@@ -268,8 +268,8 @@ class Window(Adw.ApplicationWindow):
                                   halign=Gtk.Align.END, visible=False)
         self.scope = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL)
         self.scope.add_css_class("linked")
-        self.scope_current = Gtk.ToggleButton(label=_("Dicionário atual"), active=True)
-        self.scope_all = Gtk.ToggleButton(label=_("Todos os dicionários"))
+        self.scope_current = Gtk.ToggleButton(label=tr("Dicionário atual"), active=True)
+        self.scope_all = Gtk.ToggleButton(label=tr("Todos os dicionários"))
         self.scope_all.set_group(self.scope_current)
         for control in (self.scope_current, self.scope_all):
             self.scope.append(control)
@@ -284,7 +284,7 @@ class Window(Adw.ApplicationWindow):
         self.reader_pane.set_sidebar(words)
         self.reader_pane.bind_property("show-sidebar", self.toggle_words, "active", 3)
         self.dictionary.connect("row-activated", lambda *_: self.close_overlay(self.pane))
-        self.results_title = label(_("Verbetes"), "heading")
+        self.results_title = label(tr("Verbetes"), "heading")
         self.results_title.set_selectable(False)
         self.results_title.set_margin_start(8)
         self.results_title.set_margin_top(8)
@@ -316,16 +316,16 @@ class Window(Adw.ApplicationWindow):
                 jump = Gtk.Button(label=key)
                 jump.add_css_class("flat")
                 jump.add_css_class("alphabet-index")
-                jump.set_tooltip_text(_("Números e símbolos") if key == "#" else
-                                      _("Primeiro verbete com ") + key)
+                jump.set_tooltip_text(tr("Números e símbolos") if key == "#" else
+                                      tr("Primeiro verbete com ") + key)
                 jump.connect("clicked", lambda _button, value=key: self.jump_browse(value))
                 self.alphabet_buttons[key] = jump
                 alphabet.append(jump)
             self.browse_controls.append(alphabet)
         index_edges = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6,
                               halign=Gtk.Align.CENTER)
-        self.index_first = Gtk.Button(label=_("Início"), tooltip_text=_("Primeiro verbete da letra atual"))
-        self.index_last = Gtk.Button(label=_("Fim"), tooltip_text=_("Último verbete da letra atual"))
+        self.index_first = Gtk.Button(label=tr("Início"), tooltip_text=tr("Primeiro verbete da letra atual"))
+        self.index_last = Gtk.Button(label=tr("Fim"), tooltip_text=tr("Último verbete da letra atual"))
         self.current_index_label = Gtk.Label(label="", width_chars=2)
         self.current_index_label.add_css_class("dim-label")
         for control, edge in ((self.index_first, "first"), (self.index_last, "last")):
@@ -353,8 +353,8 @@ class Window(Adw.ApplicationWindow):
         reader.append(Gtk.Separator(orientation=Gtk.Orientation.HORIZONTAL))
         navigation = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8,
                              margin_start=12, margin_end=12, margin_top=8, margin_bottom=8)
-        self.word_previous = Gtk.Button(label=_("‹ Verbete anterior"), tooltip_text=_("Verbete anterior (Ctrl+PgUp)"), sensitive=False)
-        self.word_next = Gtk.Button(label=_("Próximo verbete ›"), tooltip_text=_("Próximo verbete (Ctrl+PgDn)"), sensitive=False)
+        self.word_previous = Gtk.Button(label=tr("‹ Verbete anterior"), tooltip_text=tr("Verbete anterior (Ctrl+PgUp)"), sensitive=False)
+        self.word_next = Gtk.Button(label=tr("Próximo verbete ›"), tooltip_text=tr("Próximo verbete (Ctrl+PgDn)"), sensitive=False)
         self.word_previous.connect("clicked", lambda *_: self.navigate_word(-1))
         self.word_next.connect("clicked", lambda *_: self.navigate_word(1))
         navigation.append(self.word_previous)
@@ -419,7 +419,7 @@ class Window(Adw.ApplicationWindow):
     def change_zoom(self, delta, *, reset=False):
         self.zoom = 100 if reset else max(80, min(200, self.zoom + delta))
         self.update_reading_style()
-        self.toast_overlay.add_toast(Adw.Toast.new(_("Zoom: {zoom}%").format(zoom=self.zoom)))
+        self.toast_overlay.add_toast(Adw.Toast.new(tr("Zoom: {zoom}%").format(zoom=self.zoom)))
 
     def focus_search(self, *_):
         self.close_overlay(self.pane)
@@ -427,8 +427,8 @@ class Window(Adw.ApplicationWindow):
         return True
 
     def show_empty(self, title=None, description=None):
-        title = title or _("Buscar verbetes")
-        description = description or _("Digite uma palavra ou cadastre uma pasta de dicionários VLF.")
+        title = title or tr("Buscar verbetes")
+        description = description or tr("Digite uma palavra ou cadastre uma pasta de dicionários VLF.")
         self.reset_detail()
         self.word_previous.set_sensitive(False)
         self.word_next.set_sensitive(False)
@@ -445,7 +445,7 @@ class Window(Adw.ApplicationWindow):
         if before is not None and before.category == row.category:
             row.set_header(None)
             return
-        heading = Gtk.Label(label=_(CATEGORY_NAMES[row.category]), xalign=0,
+        heading = Gtk.Label(label=tr(CATEGORY_NAMES[row.category]), xalign=0,
                             wrap=True, margin_start=12, margin_end=8,
                             margin_top=14, margin_bottom=5)
         heading.add_css_class("dim-label")
@@ -485,7 +485,8 @@ class Window(Adw.ApplicationWindow):
                 row.language_tag = language_tag(m)
                 box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8,
                               margin_start=12, margin_end=12, margin_top=7, margin_bottom=7)
-                icon = Gtk.Image.new_from_icon_name(CATEGORY_ICONS.get(row.category, CATEGORY_ICONS["other"]))
+                icon_name = CATEGORY_ICONS.get(row.category, CATEGORY_ICONS["other"])
+                icon = Gtk.Image.new_from_icon_name(icon_name)
                 icon.add_css_class("dictionary-icon-" + row.category)
                 box.append(icon)
                 name = Gtk.Label(label=row.title_text, xalign=0, hexpand=True,
@@ -534,7 +535,7 @@ class Window(Adw.ApplicationWindow):
             name = row.title_text
         self.updating_scope = True
         try:
-            self.scope_current.set_label(name or _("Dicionário atual"))
+            self.scope_current.set_label(name or tr("Dicionário atual"))
             self.scope_current.set_sensitive(bool(selected))
             if not selected:
                 self.scope_all.set_active(True)
@@ -544,11 +545,11 @@ class Window(Adw.ApplicationWindow):
         self.scope.set_visible(searching)
         self.search_bar.set_visible(searching)
         self.browse_controls.set_visible(bool(selected) and not searching)
-        source = _("Todos os dicionários") if global_search else name
-        title = _("Resultados") if searching else _("Verbetes")
+        source = tr("Todos os dicionários") if global_search else name
+        title = tr("Resultados") if searching else tr("Verbetes")
         self.results_title.set_text(title + (" · " + source if source else ""))
         self.results_title.set_tooltip_text(None if global_search else edition or None)
-        self.search.set_placeholder_text("Buscar verbetes")
+        self.search.set_placeholder_text(tr("Buscar verbetes"))
 
     def on_scope_changed(self, control):
         if not self.updating_scope and control.get_active():
@@ -616,7 +617,7 @@ class Window(Adw.ApplicationWindow):
 
     def copy_error(self, message):
         self.get_clipboard().set(str(message))
-        self.toast_overlay.add_toast(Adw.Toast.new(_("Erro copiado para a área de transferência")))
+        self.toast_overlay.add_toast(Adw.Toast.new(tr("Erro copiado para a área de transferência")))
 
     def show_error_dialog(self, heading, message, *, transient=None):
         """Show a compact error dialog with expandable technical details."""
@@ -624,10 +625,10 @@ class Window(Adw.ApplicationWindow):
         dialog = Adw.MessageDialog(
             transient_for=transient or self,
             heading=heading,
-            body=_("A operação não pôde ser concluída."),
+            body=tr("A operação não pôde ser concluída."),
         )
 
-        expander = Gtk.Expander(label=_("Mais informações"))
+        expander = Gtk.Expander(label=tr("Mais informações"))
         expander.set_margin_top(6)
 
         box = Gtk.Box(
@@ -660,14 +661,14 @@ class Window(Adw.ApplicationWindow):
         scroller.set_child(details)
         box.append(scroller)
 
-        copy = Gtk.Button(label=_("Copiar erro"))
+        copy = Gtk.Button(label=tr("Copiar erro"))
         copy.set_halign(Gtk.Align.END)
         copy.connect("clicked", lambda *_: self.copy_error(message))
         box.append(copy)
 
         expander.set_child(box)
         dialog.set_extra_child(expander)
-        dialog.add_response("close", _("Fechar"))
+        dialog.add_response("close", tr("Fechar"))
         dialog.set_close_response("close")
         dialog.present()
         return dialog
@@ -804,10 +805,10 @@ class Window(Adw.ApplicationWindow):
         self.list_has_after = window["has_after"]
         self.render_hits(window["hits"], selected_id=window["entry_id"])
         if window["hits"]:
-            self.status.set_text(_("Navegando pelo dicionário."))
+            self.status.set_text(tr("Navegando pelo dicionário."))
         else:
             self.browse_current_hit = self.browse_current_index = None
-            self.show_empty(_("Dicionário vazio"), _("Nenhum verbete disponível."))
+            self.show_empty(tr("Dicionário vazio"), tr("Nenhum verbete disponível."))
             self.update_browse_navigation(None)
 
     def jump_browse(self, letter, edge="first"):
@@ -815,7 +816,7 @@ class Window(Adw.ApplicationWindow):
         if not selected or self.searching():
             return
         self.run_browse_request(selected, lambda: self.registry.browse_entry(
-            selected, letter=letter, edge=edge), _("Nenhum verbete neste índice."))
+            selected, letter=letter, edge=edge), tr("Nenhum verbete neste índice."))
 
     def jump_index_edge(self, edge):
         index = self.browse_current_index
@@ -839,7 +840,7 @@ class Window(Adw.ApplicationWindow):
         if self.searching() or not selected or current is None or current["dictionary"] != selected:
             return
         self.run_browse_request(selected, lambda: self.registry.browse_entry(
-            selected, current["entry_id"], direction=direction), _("Limite do dicionário."))
+            selected, current["entry_id"], direction=direction), tr("Limite do dicionário."))
 
     def run_browse_request(self, selected, anchor, empty_message):
         if self.timeout:
@@ -849,7 +850,7 @@ class Window(Adw.ApplicationWindow):
         self.cancel_search()
         self.word_previous.set_sensitive(False)
         self.word_next.set_sensitive(False)
-        self.status.set_text(_("Abrindo dicionário…"))
+        self.status.set_text(tr("Abrindo dicionário…"))
 
         def load():
             hit = anchor()
@@ -870,7 +871,7 @@ class Window(Adw.ApplicationWindow):
         self.search_future = self.work(load, complete)
 
     def run_browse(self, selected, generation):
-        self.status.set_text(_("Abrindo dicionário…"))
+        self.status.set_text(tr("Abrindo dicionário…"))
         entry_id = self.browse_positions.get(selected)
 
         def load():
@@ -885,7 +886,7 @@ class Window(Adw.ApplicationWindow):
             if error:
                 self.render_hits([])
                 self.status.set_text(str(error))
-                self.show_empty(_("Não foi possível abrir o dicionário"), str(error))
+                self.show_empty(tr("Não foi possível abrir o dicionário"), str(error))
             else:
                 self.show_browse_window(window)
 
@@ -904,17 +905,17 @@ class Window(Adw.ApplicationWindow):
         self.render_hits([], auto_select=False)
         self.history_target = history_target
         self.reset_detail()
-        self.detail.append(label(_("Carregando verbete…"), "dim-label"))
+        self.detail.append(label(tr("Carregando verbete…"), "dim-label"))
         if not query:
             if selected:
                 return self.run_browse(selected, generation)
             self.render_hits([])
             self.show_empty()
-            self.status.set_text(_("Cadastre uma pasta VLF ou selecione um dicionário."))
+            self.status.set_text(tr("Cadastre uma pasta VLF ou selecione um dicionário."))
             return GLib.SOURCE_REMOVE
 
         self.list_has_before = self.list_has_after = False
-        self.status.set_text(_("Pesquisando…"))
+        self.status.set_text(tr("Buscando…"))
         dictionary = None if self.scope_all.get_active() else selected
 
         cancel = self.search_cancel
@@ -927,19 +928,19 @@ class Window(Adw.ApplicationWindow):
                 return
             if error:
                 self.render_hits([])
-                self.show_empty(_("Falha na pesquisa"), str(error))
+                self.show_empty(tr("Falha na pesquisa"), str(error))
                 self.status.set_text(str(error))
                 return
-            source = (_("Todos os dicionários") if self.scope_all.get_active()
+            source = (tr("Todos os dicionários") if self.scope_all.get_active()
                       else self.scope_current.get_label())
             self.results_title.set_text(f"Resultados ({len(hits)}) · {source}")
             self.render_hits(hits)
             if hits and all(h.get("match") == "similar" for h in hits):
-                self.status.set_text(_("Palavras semelhantes encontradas."))
+                self.status.set_text(tr("Palavras semelhantes encontradas."))
             else:
                 self.status.set_text(f"{len(hits)} resultado(s), máximo 100.")
             if not hits:
-                self.show_empty(_("Nenhum resultado"), _("Tente outra grafia ou palavra."))
+                self.show_empty(tr("Nenhum resultado"), tr("Tente outra grafia ou palavra."))
 
         self.search_future = self.work(find, complete)
         return GLib.SOURCE_REMOVE
@@ -1014,7 +1015,7 @@ class Window(Adw.ApplicationWindow):
         self.detail.append(Gtk.Separator(orientation=Gtk.Orientation.HORIZONTAL))
         variants = values(e.get("variants"))
         if variants:
-            self.detail.append(label(_("Variantes: ") + ", ".join(variants)))
+            self.detail.append(label(tr("Variantes: ") + ", ".join(variants)))
         media = e.get("media", [])
         if not isinstance(media, list):
             media = []
@@ -1032,15 +1033,15 @@ class Window(Adw.ApplicationWindow):
             flow = Gtk.FlowBox(selection_mode=Gtk.SelectionMode.NONE, max_children_per_line=4,
                                homogeneous=False, row_spacing=4, column_spacing=4, halign=Gtk.Align.START)
             area = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
-            names = {"gb_hwd_pron":_("Britânico"), "us_hwd_pron":_("Americano"),
-                     "exa_pron":_("Ouvir exemplo"), "sfx":_("Ouvir som"), "sound":_("Ouvir áudio")}
+            names = {"gb_hwd_pron":tr("Britânico"), "us_hwd_pron":tr("Americano"),
+                     "exa_pron":tr("Ouvir exemplo"), "sfx":tr("Ouvir som"), "sound":tr("Ouvir áudio")}
             for index in valid:
                 ref = media[index]
                 if ref.get("type") != "audio":
                     continue
                 archive = ref.get("archive")
                 used.add(index)
-                title = names.get(archive, _("Ouvir áudio"))
+                title = names.get(archive, tr("Ouvir áudio"))
                 control = Gtk.Button(tooltip_text=title)
                 content = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
                 content.append(Gtk.Image.new_from_icon_name("audio-volume-high-symbolic"))
@@ -1052,7 +1053,7 @@ class Window(Adw.ApplicationWindow):
                 control.connect("clicked", lambda _, i=index: self.load_media(hit, i, area=area))
                 flow.insert(control, -1)
                 if archive == "picture" and ref.get("fullsize"):
-                    flow.insert(button(_("Imagem integral"), lambda _, i=index: self.load_media(hit, i, True, area=area)), -1)
+                    flow.insert(button(tr("Imagem integral"), lambda _, i=index: self.load_media(hit, i, True, area=area)), -1)
             if flow.get_first_child():
                 parent.append(flow)
                 parent.append(area)
@@ -1121,7 +1122,7 @@ class Window(Adw.ApplicationWindow):
                 self.detail.append(label(text))
             render_examples(e.get("example_details"), e.get("examples"))
         elif e.get("unassigned_examples"):
-            self.detail.append(label(_("Outros exemplos"), "heading"))
+            self.detail.append(label(tr("Outros exemplos"), "heading"))
             render_examples(e["unassigned_examples"], [])
 
         legacy_entries = e.get("legacy_entries")
@@ -1140,13 +1141,13 @@ class Window(Adw.ApplicationWindow):
                 spacing=8,
                 valign=Gtk.Align.CENTER,
             )
-            section.append(label(_("Outras entradas e locuções"), "heading"))
+            section.append(label(tr("Outras entradas e locuções"), "heading"))
             count = label(str(len(legacy_entries)), "caption")
             count.add_css_class("dim-label")
             section.append(count)
             self.detail.append(section)
 
-            hint = label(_("Selecione um verbete para consultar."), "caption")
+            hint = label(tr("Selecione um verbete para consultar."), "caption")
             hint.add_css_class("dim-label")
             hint.set_selectable(False)
             self.detail.append(hint)
@@ -1171,7 +1172,7 @@ class Window(Adw.ApplicationWindow):
                 item.add_css_class("flat")
                 item.set_halign(Gtk.Align.FILL)
                 item.set_hexpand(True)
-                item.set_tooltip_text(_("Consultar ") + text)
+                item.set_tooltip_text(tr("Consultar ") + text)
 
                 content = Gtk.Box(
                     orientation=Gtk.Orientation.HORIZONTAL,
@@ -1194,11 +1195,11 @@ class Window(Adw.ApplicationWindow):
         etymology = e.get("etymology")
         if isinstance(etymology, str) and etymology.strip():
             self.detail.append(Gtk.Separator(orientation=Gtk.Orientation.HORIZONTAL))
-            self.detail.append(label(_("Etimologia"), "heading"))
+            self.detail.append(label(tr("Etimologia"), "heading"))
             self.detail.append(label(etymology))
 
         for value in values(e.get("stressed_syllable")):
-            self.detail.append(label(_("Sílaba tônica: ") + value, "dim-label"))
+            self.detail.append(label(tr("Sílaba tônica: ") + value, "dim-label"))
         for note in values(e.get("notes")):
             self.detail.append(label(note, "dim-label"))
 
@@ -1208,7 +1209,7 @@ class Window(Adw.ApplicationWindow):
         ]
         if pictures:
             self.detail.append(Gtk.Separator(orientation=Gtk.Orientation.HORIZONTAL))
-            self.detail.append(label(_("Ilustrações"), "heading"))
+            self.detail.append(label(tr("Ilustrações"), "heading"))
             gallery = Gtk.FlowBox(
                 selection_mode=Gtk.SelectionMode.NONE,
                 min_children_per_line=1,
@@ -1224,11 +1225,11 @@ class Window(Adw.ApplicationWindow):
                 card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
                 card.set_size_request(210, -1)
                 image_area = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
-                image_area.append(label(_("Carregando imagem…"), "dim-label"))
+                image_area.append(label(tr("Carregando imagem…"), "dim-label"))
                 card.append(image_area)
                 if ref.get("fullsize"):
                     full = button(
-                        _("Ver imagem integral"),
+                        tr("Ver imagem integral"),
                         lambda _, i=index, area=image_area: self.load_media(
                             hit, i, True, area=area
                         ),
@@ -1241,7 +1242,7 @@ class Window(Adw.ApplicationWindow):
 
         remaining = [i for i, ref in enumerate(media) if i not in used and isinstance(ref, dict)]
         if remaining:
-            self.detail.append(label(_("Outros recursos"), "heading"))
+            self.detail.append(label(tr("Outros recursos"), "heading"))
             controls(remaining, self.detail)
 
     def entry_text(self):
@@ -1270,8 +1271,10 @@ class Window(Adw.ApplicationWindow):
             add(grammar.get("notes"))
         for key in ("syllabification","syllables","silabacao","phonetics","pronunciations","regional_variety","regency_labels"):
             add(e.get(key))
-        add(e.get("variants"), _("Variante: "))
+        add(e.get("variants"), tr("Variante: "))
         senses = e.get("senses") or []
+        add(e.get("definition"))
+        add(e.get("definitions"))
         if senses:
             for n, sense in enumerate(senses,1):
                 if not isinstance(sense,dict):
@@ -1283,12 +1286,10 @@ class Window(Adw.ApplicationWindow):
                 add(sense.get("notes"))
             examples(e.get("unassigned_examples"), [])
         else:
-            add(e.get("definition"))
-            add(e.get("definitions"))
             examples(e.get("example_details"),e.get("examples"))
-        add(e.get("legacy_entries"), _("Ver também: "))
-        add(e.get("etymology"), _("Etimologia: "))
-        add(e.get("stressed_syllable"), _("Sílaba tônica: "))
+        add(e.get("legacy_entries"), tr("Ver também: "))
+        add(e.get("etymology"), tr("Etimologia: "))
+        add(e.get("stressed_syllable"), tr("Sílaba tônica: "))
         add(e.get("notes"))
         return "\n".join(lines)
 
@@ -1296,7 +1297,7 @@ class Window(Adw.ApplicationWindow):
         content = self.entry_text()
         if content:
             self.get_clipboard().set(content)
-            self.toast_overlay.add_toast(Adw.Toast.new(_("Verbete copiado")))
+            self.toast_overlay.add_toast(Adw.Toast.new(tr("Verbete copiado")))
 
     def fetch_media(self, hit, index, fullsize):
         data,mime = get_media(self.registry, hit["dictionary"], hit["entry_id"], index, fullsize)
@@ -1343,7 +1344,7 @@ class Window(Adw.ApplicationWindow):
             clear(self.active_media_area)
         self.active_media_area = area
         clear(area)
-        area.append(label(_("Carregando recurso…")))
+        area.append(label(tr("Carregando recurso…")))
         def complete(result, error):
             if generation != self.detail_generation or request != self.media_generation:
                 return
@@ -1394,7 +1395,7 @@ class Window(Adw.ApplicationWindow):
         status.set_selectable(False)
         status.set_hexpand(True)
         bar.append(status)
-        cancel = button(_("Cancelar"), self.cancel_rebuild)
+        cancel = button(tr("Cancelar"), self.cancel_rebuild)
         cancel.set_valign(Gtk.Align.CENTER)
         bar.append(cancel)
         return bar, status, cancel
@@ -1413,7 +1414,7 @@ class Window(Adw.ApplicationWindow):
     def cancel_rebuild(self, *_):
         if self.rebuild_cancel is not None:
             self.rebuild_cancel.set()
-            self.show_maintenance(_("Cancelando…"), cancelling=True)
+            self.show_maintenance(tr("Cancelando…"), cancelling=True)
 
     def rebuild_progress(self, event, current, total, title):
         if not self.closed and self.rebuild_cancel is event and not event.is_set():
@@ -1423,7 +1424,7 @@ class Window(Adw.ApplicationWindow):
     def show_preferences(self, *_):
         if self.preferences is None:
             self.preferences = Adw.PreferencesWindow(transient_for=self, modal=False,
-                                                     title=_("Preferências"), default_width=640, default_height=540,
+                                                     title=tr("Preferências"), default_width=640, default_height=540,
                                                      hide_on_close=True)
         self.populate_preferences()
         self.preferences.present()
@@ -1434,10 +1435,10 @@ class Window(Adw.ApplicationWindow):
         old = getattr(self, "preferences_page", None)
         if old is not None:
             self.preferences.remove(old)
-        page = Adw.PreferencesPage(title=_("Dicionários"), icon_name="view-list-symbolic")
+        page = Adw.PreferencesPage(title=tr("Dicionários"), icon_name="view-list-symbolic")
         self.preferences_page = page
         self.preferences.add(page)
-        folders = Adw.PreferencesGroup(title=_("Pastas de dicionários"),
+        folders = Adw.PreferencesGroup(title=tr("Pastas de dicionários"),
             description="Biblioteca VLF 3 · TEI P5. Atualizar verifica os arquivos da pasta. Reconstruir índices refaz as estruturas de pesquisa e navegação.")
         page.add(folders)
         self.preference_maintenance = self.make_maintenance_bar()
@@ -1449,8 +1450,8 @@ class Window(Adw.ApplicationWindow):
         maintenance.set_visible(bool(self.maintenance_text))
         cancel.set_sensitive(self.rebuild_cancel is not None and not self.rebuild_cancel.is_set())
         busy = getattr(self, "folder_busy", False)
-        add = Adw.ActionRow(title=_("Adicionar pasta"))
-        control = button(_("Selecionar"), lambda *_: self.choose_dictionary_folder())
+        add = Adw.ActionRow(title=tr("Adicionar pasta"))
+        control = button(tr("Selecionar"), lambda *_: self.choose_dictionary_folder())
         control.set_valign(Gtk.Align.CENTER)
         control.set_sensitive(not busy)
         add.add_suffix(control)
@@ -1459,18 +1460,18 @@ class Window(Adw.ApplicationWindow):
             path = item["path"]
             row = Adw.ActionRow(title=GLib.markup_escape_text(path),
                 subtitle=str(item["registered"]) + " dicionário(s)" + ("" if item["available"] else " · Pasta indisponível"))
-            refresh = Gtk.Button(icon_name="view-refresh-symbolic", tooltip_text=_("Atualizar pasta"), valign=Gtk.Align.CENTER, sensitive=not busy)
+            refresh = Gtk.Button(icon_name="view-refresh-symbolic", tooltip_text=tr("Atualizar pasta"), valign=Gtk.Align.CENTER, sensitive=not busy)
             refresh.connect("clicked", lambda _, p=path: self.scan_dictionary_folder(p))
-            menu = Gtk.MenuButton(icon_name="view-more-symbolic", tooltip_text=_("Manutenção da pasta"), valign=Gtk.Align.CENTER, sensitive=not busy)
+            menu = Gtk.MenuButton(icon_name="view-more-symbolic", tooltip_text=tr("Manutenção da pasta"), valign=Gtk.Align.CENTER, sensitive=not busy)
             popover = Gtk.Popover()
             actions = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
-            for title, callback in ((_("Reconstruir índices"), self.rebuild_dictionary_indexes), (_("Restaurar ocultos"), self.restore_hidden)):
+            for title, callback in ((tr("Reconstruir índices"), self.rebuild_dictionary_indexes), (tr("Restaurar ocultos"), self.restore_hidden)):
                 control = button(title, lambda _, p=path, pop=popover, cb=callback: (pop.popdown(), cb(p)))
                 control.add_css_class("flat")
                 actions.append(control)
             popover.set_child(actions)
             menu.set_popover(popover)
-            remove = Gtk.Button(icon_name="list-remove-symbolic", tooltip_text=_("Desvincular pasta (sem apagar arquivos)"), valign=Gtk.Align.CENTER, sensitive=not busy)
+            remove = Gtk.Button(icon_name="list-remove-symbolic", tooltip_text=tr("Desvincular pasta (sem apagar arquivos)"), valign=Gtk.Align.CENTER, sensitive=not busy)
             remove.connect("clicked", lambda _, p=path: self.unlink_dictionary_folder(p))
             row.add_suffix(refresh)
             row.add_suffix(menu)
@@ -1478,7 +1479,7 @@ class Window(Adw.ApplicationWindow):
             folders.add(row)
         snapshot = self.registry._active_rows()
         external = {m["id"] for m,_,folder in snapshot if folder is not None}
-        installed = Adw.PreferencesGroup(title=_("Dicionários da biblioteca ativa"))
+        installed = Adw.PreferencesGroup(title=tr("Dicionários da biblioteca ativa"))
         page.add(installed)
         self.remove_buttons = []
         manifests = [m for m,_,_ in snapshot]
@@ -1489,7 +1490,7 @@ class Window(Adw.ApplicationWindow):
             row = Adw.ActionRow(title=GLib.markup_escape_text(m["title"]),
                                 subtitle=GLib.markup_escape_text(m["language"] + " · " + m["origin"] + kind))
             row.set_tooltip_text(active_paths.get(m["id"], ""))
-            remove = Gtk.Button(icon_name="user-trash-symbolic", tooltip_text=_("Remover dicionário"),
+            remove = Gtk.Button(icon_name="user-trash-symbolic", tooltip_text=tr("Remover dicionário"),
                                 valign=Gtk.Align.CENTER, sensitive=not busy)
             remove.add_css_class("flat")
             remove.connect("clicked", lambda _, item=m: self.confirm_remove(item))
@@ -1497,11 +1498,11 @@ class Window(Adw.ApplicationWindow):
             row.add_suffix(remove)
             installed.add(row)
         if not manifests:
-            installed.add(Adw.ActionRow(title=_("Nenhum dicionário instalado")))
+            installed.add(Adw.ActionRow(title=tr("Nenhum dicionário instalado")))
     def choose_dictionary_folder(self):
         if getattr(self, "folder_busy", False):
             return
-        self.choose_file(_("Selecionar pasta de dicionários VLF"),
+        self.choose_file(tr("Selecionar pasta de dicionários VLF"),
                          Gtk.FileChooserAction.SELECT_FOLDER, self.scan_dictionary_folder)
 
     def reset_library_navigation(self):
@@ -1521,10 +1522,10 @@ class Window(Adw.ApplicationWindow):
         if getattr(self, "folder_busy", False) or self.rebuild_dialog is not None:
             return
         dialog = Adw.MessageDialog(transient_for=self.preferences or self,
-            heading=_("Reconstruir índices?"),
+            heading=tr("Reconstruir índices?"),
             body="Isto grava nos arquivos VLF da pasta e pode demorar. Os verbetes e a mídia não serão alterados. Se cancelar, a reconstrução em andamento será desfeita; os dicionários concluídos permanecerão atualizados.\n\n" + str(path))
-        dialog.add_response("cancel", _("Cancelar"))
-        dialog.add_response("rebuild", _("Reconstruir"))
+        dialog.add_response("cancel", tr("Cancelar"))
+        dialog.add_response("rebuild", tr("Reconstruir"))
         dialog.set_response_appearance("rebuild", Adw.ResponseAppearance.SUGGESTED)
         dialog.set_default_response("cancel")
         dialog.set_close_response("cancel")
@@ -1544,9 +1545,9 @@ class Window(Adw.ApplicationWindow):
         event = threading.Event() if rebuild else None
         self.rebuild_cancel = event
         if rebuild:
-            self.show_maintenance(_("Preparando reconstrução…"))
+            self.show_maintenance(tr("Preparando reconstrução…"))
         else:
-            self.status.set_text(_("Atualizando pasta…"))
+            self.status.set_text(tr("Atualizando pasta…"))
         self.populate_preferences()
         def complete(result, error):
             self.folder_busy = False
@@ -1556,7 +1557,7 @@ class Window(Adw.ApplicationWindow):
             self.refresh_dictionaries()
             self.populate_preferences()
             if error:
-                self.show_error_dialog(_("Não foi possível ler a pasta"), error, transient=self.preferences or self)
+                self.show_error_dialog(tr("Não foi possível ler a pasta"), error, transient=self.preferences or self)
                 return
             message = f'{len(result["added"])} adicionado(s) · {len(result["already_registered"])} já cadastrado(s) · {len(result["conflicts"])} conflito(s) · {len(result["errors"])} erro(s)'
             if rebuild:
@@ -1569,7 +1570,7 @@ class Window(Adw.ApplicationWindow):
             details.extend(item["path"] + "\nIdentidade duplicada na mesma pasta: " + ", ".join(item["registered_paths"])
                            for item in result["conflicts"])
             if details:
-                self.show_error_dialog(_("Ocorrências na biblioteca"), "\n\n".join(details), transient=self.preferences or self)
+                self.show_error_dialog(tr("Ocorrências na biblioteca"), "\n\n".join(details), transient=self.preferences or self)
         def operation():
             if rebuild:
                 return self.registry.rebuild_folder_indexes(path, cancel=event,
@@ -1587,16 +1588,16 @@ class Window(Adw.ApplicationWindow):
             self.refresh_dictionaries()
             self.populate_preferences()
             if error:
-                self.show_error_dialog(_("Não foi possível restaurar"),error,transient=self.preferences or self)
+                self.show_error_dialog(tr("Não foi possível restaurar"),error,transient=self.preferences or self)
         self.work(lambda: self.registry.restore_hidden(path),complete,pool=self.library_pool)
 
     def unlink_dictionary_folder(self, path):
         if getattr(self, "folder_busy", False):
             return
-        dialog = Adw.MessageDialog(transient_for=self.preferences or self, heading=_("Desvincular pasta?"),
+        dialog = Adw.MessageDialog(transient_for=self.preferences or self, heading=tr("Desvincular pasta?"),
             body=path + "\n\nSomente os registros serão removidos. Os arquivos VLF permanecerão no disco.")
-        dialog.add_response("cancel", _("Cancelar"))
-        dialog.add_response("remove", _("Desvincular"))
+        dialog.add_response("cancel", tr("Cancelar"))
+        dialog.add_response("remove", tr("Desvincular"))
         dialog.set_close_response("cancel")
         def response(_, choice):
             if choice != "remove" or getattr(self, "folder_busy", False):
@@ -1608,7 +1609,7 @@ class Window(Adw.ApplicationWindow):
                 self.refresh_dictionaries()
                 self.populate_preferences()
                 if error:
-                    self.show_error_dialog(_("Não foi possível desvincular"),error,transient=self.preferences or self)
+                    self.show_error_dialog(tr("Não foi possível desvincular"),error,transient=self.preferences or self)
             self.work(lambda: self.registry.remove_folder(path),complete,pool=self.library_pool)
         dialog.connect("response", response)
         dialog.present()
@@ -1616,10 +1617,10 @@ class Window(Adw.ApplicationWindow):
     def confirm_remove(self, m):
         if getattr(self, "folder_busy", False):
             return
-        dialog = Adw.MessageDialog(transient_for=self.preferences or self, heading=_("Remover dicionário?"),
+        dialog = Adw.MessageDialog(transient_for=self.preferences or self, heading=tr("Remover dicionário?"),
             body=m["title"] + "\n\nA base será retirada da biblioteca. Os arquivos originais não serão alterados. Para bases externas, use Restaurar ocultos para voltar a exibi-las.")
-        dialog.add_response("cancel", _("Cancelar"))
-        dialog.add_response("remove", _("Remover"))
+        dialog.add_response("cancel", tr("Cancelar"))
+        dialog.add_response("remove", tr("Remover"))
         dialog.set_response_appearance("remove", Adw.ResponseAppearance.DESTRUCTIVE)
         dialog.set_default_response("cancel")
         dialog.set_close_response("cancel")
@@ -1630,12 +1631,12 @@ class Window(Adw.ApplicationWindow):
             def complete(result,error):
                 self.folder_busy = False
                 if error:
-                    self.show_error_dialog(_("Não foi possível remover"),error,transient=self.preferences or self)
+                    self.show_error_dialog(tr("Não foi possível remover"),error,transient=self.preferences or self)
                     return
                 self.reset_library_navigation()
                 self.refresh_dictionaries()
                 self.populate_preferences()
-                self.toast_overlay.add_toast(Adw.Toast.new(_("Dicionário removido")))
+                self.toast_overlay.add_toast(Adw.Toast.new(tr("Dicionário removido")))
             self.work(lambda: self.registry.remove_dictionary(m["slug"]),complete,pool=self.library_pool)
         dialog.connect("response", response)
         dialog.present()
@@ -1645,8 +1646,8 @@ class Window(Adw.ApplicationWindow):
             title=title,
             transient_for=self,
             action=action,
-            accept_label=_("Selecionar"),
-            cancel_label=_("Cancelar"),
+            accept_label=tr("Selecionar"),
+            cancel_label=tr("Cancelar"),
         )
         chooser.set_select_multiple(bool(multiple))
         self.source_chooser = chooser
