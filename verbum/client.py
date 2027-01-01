@@ -26,7 +26,7 @@ class Client:
     """Each call has its own Unix connection, so concurrent reads stay independent."""
 
     def __init__(self, path=None, *, activate=True):
-        self.path = path or socket_path()
+        self.path = os.fspath(path) if path is not None else socket_path()
         self.activate = activate and path is None and not os.environ.get("VERBUM_SOCKET")
 
     def _connect(self):

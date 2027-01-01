@@ -109,7 +109,7 @@ class LexicalServer(socketserver.ThreadingUnixStreamServer):
             self.socket = listener
         else:
             # Do not remove an existing socket: it may belong to a live daemon.
-            old_umask = os.umask(0o077)
+            old_umask = os.umask(0o177)
             try:
                 super().__init__(str(path), RequestHandler)
             finally:

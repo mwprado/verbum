@@ -75,6 +75,7 @@ class ServiceTests(unittest.TestCase):
             self.addCleanup(self.server.shutdown)
 
     def test_queries_and_cli(self):
+        self.assertEqual(self.client.path, str(self.path))
         if self.server is not None:
             self.assertEqual(stat.S_IMODE(self.path.stat().st_mode), 0o600)
         self.assertEqual(self.client.health()["status"], "ok")
