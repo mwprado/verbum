@@ -1,10 +1,15 @@
 # Verbum Tools
 
-Desde 0.5.0-82, três RPMs do mesmo repositório:
+Desde 0.5.0-89, um único SPEC gera seis RPMs:
 
-- verbum: consulta GTK, pastas, pesquisa e mídia.
+- verbum: metapacote compatível com a instalação anterior.
+- verbum-gui: interface GTK de consulta.
+- verbumd: serviço lexical local, pastas, pesquisa, mídia e CLI.
+- verbum-api: serviço HTTP opcional (somente health nesta etapa).
 - verbum-core: formato VLF, API SQLite, registro e leitura TEI.
 - verbum-tools: adaptadores de origem, compilação, auditoria e recuperação.
+
+Veja [Services](SERVICES.md) para a instalação e comunicação dos serviços.
 
 Instale apenas os pacotes necessários. O tools não requer GTK. Os
 adaptadores mantêm o namespace Python verbum por compatibilidade com

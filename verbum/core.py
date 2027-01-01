@@ -175,6 +175,18 @@ class Registry:
         return [{"slug": m["slug"], "id": m["id"], "format_version": m.get("format_version"),
                  "path": str(path), "folder": folder} for m, path, folder in self._active_rows()]
 
+    def library_snapshot(self):
+        """Consistent snapshot for the reader, using serializable path strings."""
+        return [(m, str(path), folder) for m, path, folder in self._active_rows()]
+
+    def entry_media(self, *args):
+        from .media import entry_media
+        return entry_media(self, *args)
+
+    def get_media(self, *args):
+        from .media import get_media
+        return get_media(self, *args)
+
     def dictionary(self, identifier):
         for m, path, _ in self._active_rows():
             if identifier in (m["slug"], m["id"]):

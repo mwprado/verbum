@@ -5,7 +5,7 @@ import sys
 import sqlite3
 import subprocess
 from pathlib import Path
-from .core import Registry
+from .client import reader
 from .catalog import catalog_list
 
 PRODUCTION_COMMANDS = {"import", "compile", "compile-houaiss", "convert-tei",
@@ -66,7 +66,7 @@ def main(argv=None):
             from .desktop import install_desktop
             install_desktop()
             return 0
-        registry = Registry(args.root, vlf3_only=True)
+        registry = reader(args.root)
         if args.command in ("add-folder", "refresh-folder", "rebuild-indexes"):
             operation = registry.rebuild_folder_indexes if args.command == "rebuild-indexes" else registry.refresh_folder
             result = operation(args.directory)
@@ -81,15 +81,14 @@ def main(argv=None):
         elif args.command == "active-paths":
             result = registry.active_paths()
         elif args.command == "media":
-            from .media import entry_media, get_media
             if args.index is None:
                 if args.output or args.fullsize:
                     parser.error("--output and --fullsize require --index")
-                _, result = entry_media(registry, args.dictionary, args.entry_id)
+                _, result = registry.entry_media(args.dictionary, args.entry_id)
             else:
                 if args.output is None:
                     parser.error("--index requires --output")
-                data, mime = get_media(registry, args.dictionary, args.entry_id, args.index, args.fullsize)
+                data, mime = registry.get_media(args.dictionary, args.entry_id, args.index, args.fullsize)
                 with args.output.open("xb") as out:
                     out.write(data)
                 result = {"mime":mime, "bytes":len(data), "output":str(args.output)}

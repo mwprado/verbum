@@ -69,6 +69,50 @@ class GtkTests(unittest.TestCase):
             win.on_close()
             win.destroy()
 
+    def test_gui_uses_daemon(self):
+        import threading
+        from unittest.mock import patch
+        from verbum.daemon import LexicalServer
+        from verbum.client import Client
+        from verbum.gtk import Application, Window
+
+        with tempfile.TemporaryDirectory() as root:
+            root = Path(root)
+            builder = Registry(root / "builder")
+            result = builder.import_entries(
+                dict(title="Remote", language="en", origin="remote",
+                     function="general", license="CC0"),
+                [{"lemma": "remote", "definition": "Remote synthetic entry"}])
+            convert_dictionary(builder, result["slug"], root / "compiled")
+            registry = Registry(root / "reader", vlf3_only=True)
+            registry.refresh_folder(root / "compiled")
+            path = root / "verbumd.sock"
+            with LexicalServer(registry, path) as daemon:
+                worker = threading.Thread(target=daemon.serve_forever,
+                                          kwargs={"poll_interval": .01})
+                worker.start()
+                try:
+                    with patch.dict(os.environ, {"VERBUM_SOCKET": str(path)}):
+                        app = Application()
+                    self.assertIsInstance(app.registry, Client)
+                    app.set_application_id("io.github.mwprado.Verbum.TestDaemon")
+                    self.assertTrue(app.register(None))
+                    win = Window(app, app.registry)
+                    try:
+                        win.work = lambda fn, done, **kwargs: done(fn(), None)
+                        win.search.set_text("remote")
+                        win.run_search_now()
+                        hit = win.results.get_selected_row().hit
+                        self.assertEqual(hit["entry"]["lemma"], "remote")
+                        win.show_preferences()
+                        self.assertEqual(len(win.remove_buttons), 1)
+                    finally:
+                        win.on_close()
+                        win.destroy()
+                finally:
+                    daemon.shutdown()
+                    worker.join(5)
+
     def test_rebuild_indexes_button(self):
         import sqlite3
         from verbum.gtk import Application, Window

@@ -8,17 +8,17 @@ See docs/VLF.md for the VLF v2 specification and docs/VERBUM.md for application 
 
 ## Run
 
-Requires Python 3.9+ (tomli required below 3.11), GTK4, libadwaita and PyGObject for the GUI.
+Requires Python 3.9+ (tomli required below 3.11), GTK4, libadwaita and PyGObject for the GUI. For a standalone source checkout, specify the local registry root explicitly.
 
 ~~~sh
-python3 -m verbum gui
+python3 -m verbum --root "${XDG_DATA_HOME:-$HOME/.local/share}/verbum" gui
 ~~~
 
 Existing local registry and VLF files are reused.
 
 ## Packages and compilation
 
-Install `verbum` for GTK consultation (it requires `verbum-core`), or `verbum-tools` for headless compilation and repair (it also requires `verbum-core`). See [Verbum Tools](docs/TOOLS.md). No source import or OCR dependencies are needed by the reader.
+Install `verbum-gui` (or the compatibility metapackage `verbum`) for GTK consultation, `verbumd` for the headless lexical service and CLI, or `verbum-tools` for independent compilation and repair. The optional `verbum-api` currently provides only a local health endpoint; lexical API 1.0 is a future phase. All RPMs are produced by one SPEC. See [Services](docs/SERVICES.md) and [Verbum Tools](docs/TOOLS.md). No source import or OCR dependencies are needed by the reader.
 
 ```sh
 verbum-tools compile --format longman /path/ldoce5 --output ~/compiled

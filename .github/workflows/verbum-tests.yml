@@ -27,3 +27,49 @@ jobs:
       - uses: actions/checkout@v4
       - run: sudo apt-get update && sudo apt-get install -y python3-gi python3-lxml gir1.2-gtk-4.0 gir1.2-adw-1 xvfb xauth
       - run: VERBUM_GTK_TEST=1 GTK_A11Y=none xvfb-run -a /usr/bin/python3 -m unittest discover -s tests -p test_verbum_gtk.py -v
+  rpm:
+    runs-on: ubuntu-24.04
+    container: fedora:45
+    steps:
+      - name: Install Fedora build dependencies
+        run: |
+          dnf -y install git rpm-build systemd-rpm-macros python3-devel python3-gobject \
+            gobject-introspection python3-cairo python3-lxml gtk4 libadwaita \
+            desktop-file-utils libappstream-glib shared-mime-info
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+      - uses: actions/checkout@v4
+      - name: Build all RPMs from a single SPEC
+        env:
+          VERBUM_IPC_TEST_REQUIRED: '1'
+        run: |
+          set -eu
+          top=$(mktemp -d)
+          mkdir -p "$top/SOURCES"
+          version=$(rpmspec -q --srpm --qf '%{version}' package/verbum.spec)
+          git archive --format=tar.gz --prefix="verbum-verbum-$version/" HEAD > "$top/SOURCES/verbum-$version.tar.gz"
+          rpmbuild -bb package/verbum.spec --define "_topdir $top"
+          for name in verbum verbum-core verbum-tools verbum-gui verbumd verbum-api; do
+            rpm -qp --qf '%{NAME}\n' "$top/RPMS/noarch/$name-$version-"*.rpm | grep -Fx "$name"
+          done
+          for name in verbumd verbum-core verbum-api; do
+            if rpm -qpR "$top/RPMS/noarch/$name-$version-"*.rpm | grep -Ei 'gtk4|libadwaita|python3-gobject|gstreamer'; then
+              echo "Unexpected graphical dependency in $name"
+              exit 1
+            fi
+          done
+          dnf -y install "$top/RPMS/noarch/verbum-core-$version-"*.rpm \
+            "$top/RPMS/noarch/verbumd-$version-"*.rpm "$top/RPMS/noarch/verbum-api-$version-"*.rpm
+          cd /tmp
+          python3 -c 'from verbum.daemon import main; from verbum.api import Handler'
+          verbum --root "$(mktemp -d)" list
+          runtime=$(mktemp -d)
+          umask 077
+          systemd-socket-activate -l "$runtime/verbumd.sock" /usr/bin/verbumd --root "$runtime/registry" &
+          daemon=$!
+          trap 'kill "$daemon" 2>/dev/null || :; wait "$daemon" 2>/dev/null || :; rm -rf "$runtime"' EXIT
+          for i in $(seq 1 50); do
+            test -S "$runtime/verbumd.sock" && break
+            sleep .1
+          done
+          test -S "$runtime/verbumd.sock"
+          VERBUM_SOCKET="$runtime/verbumd.sock" verbum list

@@ -1,0 +1,10 @@
+[Unit]
+Description=Verbum lexical daemon
+Requires=verbumd.socket
+After=verbumd.socket
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/verbumd
+NoNewPrivileges=yes
+UMask=0077

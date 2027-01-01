@@ -32,7 +32,10 @@ def install_desktop():
         print("Verbum já registrado pelo pacote do sistema.")
         return
     desktop = (source/(APP_ID+".desktop")).read_text(encoding="utf-8")
-    command = " ".join([desktop_quote(sys.executable), "-m", "verbum", "gui"])
+    # A source checkout may not have installed systemd units.
+    from .core import default_root
+    command = " ".join([desktop_quote(sys.executable), "-m", "verbum", "--root",
+                        desktop_quote(default_root()), "gui"])
     # Path is a Desktop Entry string, not an Exec argument.
     workdir = str(root).replace("\\", "\\\\").replace("\n", "\\n").replace("\r", "\\r")
     desktop = desktop.replace("Exec=verbum gui", "Exec="+command+"\nPath="+workdir)

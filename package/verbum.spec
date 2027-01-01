@@ -6,8 +6,8 @@
 
 Name:           verbum
 Version:        0.5.0
-Release:        88%{?dist}
-Summary:        Multilingual dictionary and lexical service for GNOME
+Release:        89%{?dist}
+Summary:        Verbum dictionary reader (compatibility metapackage)
 
 License:        MIT
 URL:            https://github.com/mwprado/%{upstream_repo}
@@ -24,21 +24,25 @@ BuildRequires:  libadwaita
 BuildRequires:  desktop-file-utils
 BuildRequires:  libappstream-glib
 BuildRequires:  shared-mime-info
+BuildRequires:  systemd-rpm-macros
 
 # EL9 uses Python 3.9, which needs the TOML parser backport.
 %if 0%{?rhel} == 9
 BuildRequires:  python3-tomli
 %endif
 
-%if 0%{?fedora}
-Requires:       python3 >= 3.12
-%else
-Requires:       python3 >= 3.9
-%endif
+Requires:       %{name}-gui = %{version}-%{release}
+
+%description
+Compatibility package for the Verbum native dictionary reader. Installs
+verbum-gui and its lexical service dependencies.
+
+%package gui
+Summary:        Native GTK4/libadwaita dictionary reader for Verbum
+Requires:       verbumd = %{version}-%{release}
 Requires:       python3-gobject
 Requires:       gobject-introspection
 Requires:       python3-cairo
-Requires:       %{name}-core = %{version}-%{release}
 Requires:       gtk4
 Requires:       libadwaita >= 1.4
 Requires:       gstreamer1
@@ -46,10 +50,26 @@ Requires:       gstreamer1-plugins-base
 Requires:       gstreamer1-plugins-good
 Requires:       hicolor-icon-theme
 Requires:       desktop-file-utils
-%description
-Verbum is a native GNOME dictionary reader. It searches and displays
-compiled VLF dictionaries with contextual audio and illustrations.
-Source-format imports are provided by the optional verbum-tools package.
+
+%description gui
+Native GNOME client for the user-scoped Verbum lexical service.
+
+%package -n verbumd
+Summary:        Verbum local lexical daemon and command-line client
+Requires:       %{name}-core = %{version}-%{release}
+Requires:       systemd
+
+%description -n verbumd
+Headless lexical service with a private Unix socket activated on demand
+by the systemd user manager. Includes the verbum command-line client.
+
+%package api
+Summary:        Optional Verbum HTTP service (pre-v1)
+Requires:       verbumd = %{version}-%{release}
+
+%description api
+Opt-in localhost HTTP service with a health endpoint. The public lexical
+query contract will be introduced in API version 1.0.
 
 %package core
 Summary:        Shared VLF storage, indexing and TEI reader
@@ -104,6 +124,31 @@ raise SystemExit(main())
 EOF
 chmod 0755 %{buildroot}%{_bindir}/verbum
 
+cat > %{buildroot}%{_bindir}/verbum-gui <<'EOF'
+#!%{__python3}
+import sys
+from verbum.__main__ import main
+raise SystemExit(main([*sys.argv[1:], "gui"]))
+EOF
+chmod 0755 %{buildroot}%{_bindir}/verbum-gui
+
+cat > %{buildroot}%{_bindir}/verbumd <<'EOF'
+#!%{__python3}
+from verbum.daemon import main
+raise SystemExit(main())
+EOF
+chmod 0755 %{buildroot}%{_bindir}/verbumd
+
+cat > %{buildroot}%{_bindir}/verbum-api <<'EOF'
+#!%{__python3}
+from verbum.api import main
+raise SystemExit(main())
+EOF
+chmod 0755 %{buildroot}%{_bindir}/verbum-api
+
+install -d %{buildroot}%{_userunitdir}
+install -pm0644 data/systemd/*.service data/systemd/*.socket %{buildroot}%{_userunitdir}/
+
 cat > %{buildroot}%{_bindir}/verbum-tools <<'EOF'
 #!%{__python3}
 from verbum_tools.__main__ import main
@@ -142,12 +187,32 @@ install -Dm0644 data/%{appid}.metainfo.xml %{buildroot}%{_datadir}/metainfo/%{ap
 %{__python3} -c 'from verbum_ldoce5.export import validate_source; from verbum_ldoce5 import idmreader; from verbum_ldoce5.media import read_media; from verbum_ldoce5.recover import recover_log'
 desktop-file-validate %{buildroot}%{_datadir}/applications/%{appid}.desktop
 appstream-util validate-relax --nonet %{buildroot}%{_datadir}/metainfo/%{appid}.metainfo.xml
+%post -n verbumd
+%systemd_user_post verbumd.socket
+
+%preun -n verbumd
+%systemd_user_preun verbumd.socket verbumd.service
+
+%postun -n verbumd
+%systemd_user_postun_with_restart verbumd.service
+
+%post api
+%systemd_user_post verbum-api.service
+
+%preun api
+%systemd_user_preun verbum-api.service
+
+%postun api
+%systemd_user_postun_with_restart verbum-api.service
+
 %files
 %license LICENSE
+%doc README.md
+
+%files gui
+%license LICENSE
 %doc docs/INTERFACE.md
-%{_bindir}/verbum
-%{python3_sitelib}/verbum/__main__.py
-%{python3_sitelib}/verbum/__pycache__/__main__.*.pyc
+%{_bindir}/verbum-gui
 %{python3_sitelib}/verbum/gtk.py
 %{python3_sitelib}/verbum/__pycache__/gtk.*.pyc
 %{python3_sitelib}/verbum/desktop.py
@@ -155,6 +220,26 @@ appstream-util validate-relax --nonet %{buildroot}%{_datadir}/metainfo/%{appid}.
 %{_datadir}/applications/%{appid}.desktop
 %{_datadir}/icons/hicolor/scalable/apps/%{appid}.svg
 %{_datadir}/metainfo/%{appid}.metainfo.xml
+
+%files -n verbumd
+%license LICENSE
+%doc docs/SERVICES.md
+%{_bindir}/verbum
+%{_bindir}/verbumd
+%{python3_sitelib}/verbum/__main__.py
+%{python3_sitelib}/verbum/__pycache__/__main__.*.pyc
+%{python3_sitelib}/verbum/daemon.py
+%{python3_sitelib}/verbum/__pycache__/daemon.*.pyc
+%{_userunitdir}/verbumd.service
+%{_userunitdir}/verbumd.socket
+
+%files api
+%license LICENSE
+%doc docs/SERVICES.md
+%{_bindir}/verbum-api
+%{python3_sitelib}/verbum/api.py
+%{python3_sitelib}/verbum/__pycache__/api.*.pyc
+%{_userunitdir}/verbum-api.service
 
 %files core
 %license LICENSE
@@ -164,6 +249,8 @@ appstream-util validate-relax --nonet %{buildroot}%{_datadir}/metainfo/%{appid}.
 %{python3_sitelib}/verbum/catalog.toml
 %{python3_sitelib}/verbum/__init__.py
 %{python3_sitelib}/verbum/__pycache__/__init__.*.pyc
+%{python3_sitelib}/verbum/client.py
+%{python3_sitelib}/verbum/__pycache__/client.*.pyc
 %{python3_sitelib}/verbum/core.py
 %{python3_sitelib}/verbum/__pycache__/core.*.pyc
 %{python3_sitelib}/verbum/catalog.py
@@ -218,6 +305,12 @@ appstream-util validate-relax --nonet %{buildroot}%{_datadir}/metainfo/%{appid}.
 %{python3_sitelib}/verbum/__pycache__/tei.*.pyc
 
 %changelog
+* Fri Jan 01 2027 Moacyr Prado - 0.5.0-89
+- Split the single SPEC into verbum (compatibility), verbum-gui, verbumd,
+  verbum-api, verbum-core and verbum-tools.
+- Add private systemd user socket activation and a headless CLI/daemon.
+- Provide opt-in localhost HTTP health service; API v1 remains future work.
+
 * Fri Dec 11 2026 Moacyr Prado - 0.5.0-88
 - Adaptive native split views and single header; accessible category icons and aligned alphabet grid.
 - Add history/entry shortcuts, copy complete projected entry, reading zoom and serif option.
