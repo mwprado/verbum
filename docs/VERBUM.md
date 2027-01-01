@@ -36,13 +36,13 @@ BGL import uses PyGlossary 5.x on supported Fedora builds.
 ## Local usage
 
 ~~~sh
-python3 -m verbum list
-python3 -m verbum search água
-python3 -m verbum gui
-python3 -m verbum install-desktop --default-bgl
+verbum list
+verbum search água
+verbum gui
+verbum install-desktop
 ~~~
 
-Existing databases remain under ~/.local/share/verbum, or XDG_DATA_HOME/verbum when XDG_DATA_HOME is defined.
+Existing databases remain under ~/.local/share/verbum, or XDG_DATA_HOME/verbum when XDG_DATA_HOME is defined. The default reader uses the user systemd service; specify an explicit `--root` for standalone source/recovery use. See [Services](SERVICES.md) for the RPM split and activation.
 
 ## Source independence
 
@@ -139,13 +139,13 @@ BGL import uses PyGlossary 5.x on supported Fedora builds.
 ## Local usage
 
 ~~~sh
-python3 -m verbum list
-python3 -m verbum search água
-python3 -m verbum gui
-python3 -m verbum install-desktop --default-bgl
+verbum list
+verbum search água
+verbum gui
+verbum install-desktop
 ~~~
 
-Existing databases remain under ~/.local/share/verbum, or XDG_DATA_HOME/verbum when XDG_DATA_HOME is defined.
+Existing databases remain under ~/.local/share/verbum, or XDG_DATA_HOME/verbum when XDG_DATA_HOME is defined. The default reader uses the user systemd service; specify an explicit `--root` for standalone source/recovery use. See [Services](SERVICES.md) for the RPM split and activation.
 
 ## Source independence
 
@@ -240,13 +240,13 @@ BGL import uses PyGlossary 5.x on supported Fedora builds.
 ## Local usage
 
 ~~~sh
-python3 -m verbum list
-python3 -m verbum search água
-python3 -m verbum gui
-python3 -m verbum install-desktop --default-bgl
+verbum list
+verbum search água
+verbum gui
+verbum install-desktop
 ~~~
 
-Existing databases remain under ~/.local/share/verbum, or XDG_DATA_HOME/verbum when XDG_DATA_HOME is defined.
+Existing databases remain under ~/.local/share/verbum, or XDG_DATA_HOME/verbum when XDG_DATA_HOME is defined. The default reader uses the user systemd service; specify an explicit `--root` for standalone source/recovery use. See [Services](SERVICES.md) for the RPM split and activation.
 
 ## Source independence
 
@@ -341,13 +341,13 @@ BGL import uses PyGlossary 5.x on supported Fedora builds.
 ## Local usage
 
 ~~~sh
-python3 -m verbum list
-python3 -m verbum search água
-python3 -m verbum gui
-python3 -m verbum install-desktop --default-bgl
+verbum list
+verbum search água
+verbum gui
+verbum install-desktop
 ~~~
 
-Existing databases remain under ~/.local/share/verbum, or XDG_DATA_HOME/verbum when XDG_DATA_HOME is defined.
+Existing databases remain under ~/.local/share/verbum, or XDG_DATA_HOME/verbum when XDG_DATA_HOME is defined. The default reader uses the user systemd service; specify an explicit `--root` for standalone source/recovery use. See [Services](SERVICES.md) for the RPM split and activation.
 
 ## Source independence
 

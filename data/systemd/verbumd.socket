@@ -1,0 +1,10 @@
+[Unit]
+Description=Verbum local lexical socket
+
+[Socket]
+ListenStream=%t/verbumd.sock
+SocketMode=0600
+RemoveOnStop=yes
+
+[Install]
+WantedBy=sockets.target

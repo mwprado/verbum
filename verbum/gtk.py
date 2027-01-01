@@ -11,8 +11,8 @@ gi.require_version("Adw", "1")
 gi.require_version("Gdk", "4.0")
 from gi.repository import Adw, Gdk, Gio, GLib, Gtk, Pango
 
-from .core import Registry, lexical_index
-from .media import get_media
+from .client import Client, reader
+from .indexes import tab as lexical_index
 from .result_labels import result_labels
 from .taxonomy import (
     CATEGORIES, CATEGORY_NAMES, category_for, language_tag, alphabetical_key,
@@ -1300,7 +1300,7 @@ class Window(Adw.ApplicationWindow):
             self.toast_overlay.add_toast(Adw.Toast.new(tr("Verbete copiado")))
 
     def fetch_media(self, hit, index, fullsize):
-        data,mime = get_media(self.registry, hit["dictionary"], hit["entry_id"], index, fullsize)
+        data,mime = self.registry.get_media(hit["dictionary"], hit["entry_id"], index, fullsize)
         if mime.startswith("image/"):
             # GdkTexture is immutable and can be constructed on a worker.
             data = Gdk.Texture.new_from_bytes(GLib.Bytes.new(data))
@@ -1477,7 +1477,7 @@ class Window(Adw.ApplicationWindow):
             row.add_suffix(menu)
             row.add_suffix(remove)
             folders.add(row)
-        snapshot = self.registry._active_rows()
+        snapshot = self.registry.library_snapshot()
         external = {m["id"] for m,_,folder in snapshot if folder is not None}
         installed = Adw.PreferencesGroup(title=tr("Dicionários da biblioteca ativa"))
         page.add(installed)
@@ -1702,7 +1702,9 @@ class Window(Adw.ApplicationWindow):
 class Application(Adw.Application):
     def __init__(self, root=None):
         super().__init__(application_id=APP_ID, flags=Gio.ApplicationFlags.NON_UNIQUE)
-        self.registry = Registry(root, vlf3_only=True)
+        self.registry = reader(root)
+        if isinstance(self.registry, Client):
+            self.registry.health()
 
     def new_window(self):
         window = Window(self, self.registry)

@@ -3,7 +3,7 @@ on:
   push:
     branches: [main]
   pull_request:
-    branches: [main]
+    branches: [main, "packaging/**"]
 jobs:
   test:
     runs-on: ubuntu-24.04
@@ -27,3 +27,103 @@ jobs:
       - uses: actions/checkout@v4
       - run: sudo apt-get update && sudo apt-get install -y python3-gi python3-lxml gir1.2-gtk-4.0 gir1.2-adw-1 xvfb xauth
       - run: VERBUM_GTK_TEST=1 GTK_A11Y=none xvfb-run -a /usr/bin/python3 -m unittest discover -s tests -p test_verbum_gtk.py -v
+  rpm:
+    runs-on: ubuntu-24.04
+    container: fedora:45
+    steps:
+      - name: Install Fedora build dependencies
+        run: |
+          dnf -y install git rpm-build systemd-rpm-macros python3-devel python3-gobject \
+            gobject-introspection python3-cairo python3-lxml gtk4 libadwaita \
+            desktop-file-utils libappstream-glib shared-mime-info
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+      - uses: actions/checkout@v4
+      - name: Build all RPMs from a single SPEC
+        env:
+          VERBUM_IPC_TEST_REQUIRED: '1'
+        run: |
+          set -eu
+          top=$(mktemp -d)
+          mkdir -p "$top/SOURCES"
+          version=$(rpmspec -q --srpm --qf '%{version}' package/verbum.spec)
+          git archive --format=tar.gz --prefix="verbum-verbum-$version/" HEAD > "$top/SOURCES/verbum-$version.tar.gz"
+          rpmbuild -ba package/verbum.spec --define "_topdir $top"
+          for name in verbum verbum-core verbum-tools verbum-gui verbumd verbum-api; do
+            rpm -qp --qf '%{NAME}\n' "$top/RPMS/noarch/$name-$version-"*.rpm | grep -Fx "$name"
+          done
+          for name in verbumd verbum-core verbum-api; do
+            if rpm -qpR "$top/RPMS/noarch/$name-$version-"*.rpm | grep -Ei 'gtk4|libadwaita|python3-gobject|gstreamer'; then
+              echo "Unexpected graphical dependency in $name"
+              exit 1
+            fi
+          done
+          dnf -y install "$top/RPMS/noarch/verbum-core-$version-"*.rpm \
+            "$top/RPMS/noarch/verbumd-$version-"*.rpm "$top/RPMS/noarch/verbum-api-$version-"*.rpm
+          cd /tmp
+          python3 -c 'from verbum.daemon import main; from verbum.api import Handler'
+          verbum --root "$(mktemp -d)" list
+          runtime=$(mktemp -d)
+          umask 077
+          systemd-socket-activate -l "$runtime/verbumd.sock" /usr/bin/verbumd --root "$runtime/registry" &
+          daemon=$!
+          trap 'kill "$daemon" 2>/dev/null || :; wait "$daemon" 2>/dev/null || :; rm -rf "$runtime"' EXIT
+          for i in $(seq 1 50); do
+            test -S "$runtime/verbumd.sock" && break
+            sleep .1
+          done
+          test -S "$runtime/verbumd.sock"
+          VERBUM_SOCKET="$runtime/verbumd.sock" verbum list
+          VERBUM_SOCKET="$runtime/verbumd.sock" verbum-api --port 8765 --token-file "$runtime/token" &
+          api=$!
+          trap 'kill "$api" "$daemon" 2>/dev/null || :; wait "$api" "$daemon" 2>/dev/null || :; rm -rf "$runtime"' EXIT
+          python3 - "$runtime/token" <<'PYAPI'
+          import json, pathlib, stat, sys, time, urllib.request, urllib.error
+          base = "http://127.0.0.1:8765"
+          for i in range(50):
+              try:
+                  with urllib.request.urlopen(base + "/v1/health", timeout=2) as r:
+                      assert json.load(r)["api_version"] == "1.0"
+                  break
+              except OSError:
+                  time.sleep(.1)
+          else:
+              raise SystemExit("API failed to start")
+          token_file = pathlib.Path(sys.argv[1])
+          assert stat.S_IMODE(token_file.stat().st_mode) == 0o600
+          with urllib.request.urlopen(base + "/v1/openapi.json") as r:
+              assert json.load(r)["info"]["version"] == "1.0"
+          req = urllib.request.Request(base + "/v1/dictionaries",
+                  headers={"Authorization": "Bearer " + token_file.read_text().strip()})
+          with urllib.request.urlopen(req) as r:
+              assert json.load(r) == {"count": 0, "items": []}
+          try:
+              urllib.request.urlopen(base + "/v1/dictionaries")
+          except urllib.error.HTTPError as r:
+              assert r.code == 401
+              r.close()
+          else:
+              raise AssertionError("API accepted unauthenticated call")
+          headers = {"Authorization": "Bearer " + token_file.read_text().strip()}
+          def get_json(path, expected=200):
+              req = urllib.request.Request(base + path, headers=headers)
+              try:
+                  r = urllib.request.urlopen(req)
+              except urllib.error.HTTPError as err:
+                  r = err
+              with r:
+                  assert r.code == expected, (path, r.code)
+                  return json.load(r)
+          missing = get_json("/v1/search?q=casa", 400)
+          assert missing["error"]["code"] == "invalid_request"
+          all_sources = get_json("/v1/search?q=casa&scope=all")
+          assert all_sources["scope"] == "all" and not all_sources["results"]
+          get_json("/v1/dictionaries/missing/search?q=casa", 404)
+          PYAPI
+          mkdir -p "$GITHUB_WORKSPACE/rpms"
+          cp "$top/RPMS/noarch/"*.rpm "$top/SRPMS/"*.rpm "$GITHUB_WORKSPACE/rpms/"
+      - name: Publish candidate RPMs and SRPM
+        uses: actions/upload-artifact@v4
+        with:
+          name: verbum-fedora-45-rpms
+          path: rpms/*.rpm
+          if-no-files-found: error

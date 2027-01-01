@@ -162,18 +162,39 @@ class Registry:
             result.append((manifest, Path(path), folder))
         return sorted(result, key=lambda row: row[0]["slug"])
 
-    def _selected_rows(self, language=None, origin=None, function=None):
+    def _selected_rows(self, language=None, origin=None, function=None, *,
+                       category=None, language_family=None, allowed_dictionaries=None):
+        from .taxonomy import category_for, language_tag
+        allowed = None if allowed_dictionaries is None else set(allowed_dictionaries)
         return [(m, path, folder) for m, path, folder in self._active_rows() if
-                (not language or language in [m["language"], *m.get("languages", [])])
+                (allowed is None or m["slug"] in allowed or m["id"] in allowed)
+                and (not language or language in [m["language"], *m.get("languages", [])])
                 and (not origin or origin == m["origin"])
-                and (not function or function in [m["function"], *m.get("functions", [])])]
+                and (not function or function in [m["function"], *m.get("functions", [])])
+                and (not category or category_for(m) == category)
+                and (not language_family or language_family in language_tag(m)[1:-1].split("-"))]
 
-    def list(self, language=None, origin=None, function=None):
-        return [m for m, _, _ in self._selected_rows(language, origin, function)]
+    def list(self, language=None, origin=None, function=None, *, category=None,
+             language_family=None, allowed_dictionaries=None):
+        return [m for m, _, _ in self._selected_rows(language, origin, function,
+                    category=category, language_family=language_family,
+                    allowed_dictionaries=allowed_dictionaries)]
 
     def active_paths(self):
         return [{"slug": m["slug"], "id": m["id"], "format_version": m.get("format_version"),
                  "path": str(path), "folder": folder} for m, path, folder in self._active_rows()]
+
+    def library_snapshot(self):
+        """Consistent snapshot for the reader, using serializable path strings."""
+        return [(m, str(path), folder) for m, path, folder in self._active_rows()]
+
+    def entry_media(self, *args):
+        from .media import entry_media
+        return entry_media(self, *args)
+
+    def get_media(self, *args):
+        from .media import get_media
+        return get_media(self, *args)
 
     def dictionary(self, identifier):
         for m, path, _ in self._active_rows():
@@ -527,7 +548,9 @@ class Registry:
             "hits": hits,
         }
 
-    def search(self, query, language=None, origin=None, function=None, limit=50, mode="smart", dictionary=None, cancel=None):
+    def search(self, query, language=None, origin=None, function=None, limit=50,
+               mode="smart", dictionary=None, cancel=None, *, category=None,
+               language_family=None, allowed_dictionaries=None):
         check_cancel(cancel)
         if not isinstance(limit, int) or not 1 <= limit <= 1000:
             raise ValueError("limit must be 1..1000")
@@ -536,7 +559,9 @@ class Registry:
             return []
         if mode not in ("smart", "prefix", "exact", "fulltext"):
             raise ValueError("Invalid search mode")
-        rows = self._selected_rows(language, origin, function)
+        rows = self._selected_rows(language, origin, function, category=category,
+                                   language_family=language_family,
+                                   allowed_dictionaries=allowed_dictionaries)
         if dictionary:
             rows = [row for row in rows if dictionary in (row[0]["slug"], row[0]["id"])]
         selected = [m for m, _, _ in rows]
