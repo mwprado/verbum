@@ -44,3 +44,4 @@ class RPMSplitTests(unittest.TestCase):
         self.assertIn("%{_bindir}/verbum", packages["verbumd"])
         self.assertIn("%{_bindir}/verbum-gui", packages["verbum-gui"])
         self.assertIn("%{_bindir}/verbum-api", packages["verbum-api"])
+        self.assertIn("%{python3_sitelib}/verbum/openapi.json", packages["verbum-api"])

@@ -32,6 +32,7 @@ class Client:
     def _connect(self):
         conn = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
         try:
+            conn.settimeout(5)
             try:
                 conn.connect(self.path)
             except (FileNotFoundError, ConnectionRefusedError):
@@ -111,6 +112,9 @@ class Client:
     def browse_window(self, *args, **kwargs):
         return self._call("browse_window", *args, **kwargs)
 
+    def browse(self, *args, **kwargs):
+        return self._call("browse", *args, **kwargs)
+
     def refresh_folder(self, folder):
         return self._call("refresh_folder", folder)
 
@@ -126,11 +130,11 @@ class Client:
     def remove_dictionary(self, identifier):
         return self._call("remove_dictionary", identifier)
 
-    def entry_media(self, *args):
-        return self._call("entry_media", *args)
+    def entry_media(self, *args, **kwargs):
+        return self._call("entry_media", *args, **kwargs)
 
-    def get_media(self, *args):
-        data, mime = self._call("get_media", *args)
+    def get_media(self, *args, **kwargs):
+        data, mime = self._call("get_media", *args, **kwargs)
         return base64.b64decode(data, validate=True), mime
 
 

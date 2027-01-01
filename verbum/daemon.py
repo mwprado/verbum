@@ -16,7 +16,7 @@ from .core import ImportCancelled, Registry
 
 METHODS = frozenset({
     "list", "active_paths", "library_snapshot", "folders", "search",
-    "browse_entry", "browse_window", "refresh_folder", "rebuild_folder_indexes",
+    "browse_entry", "browse_window", "browse", "refresh_folder", "rebuild_folder_indexes",
     "restore_hidden", "remove_folder", "remove_dictionary", "entry_media", "get_media",
 })
 MUTATIONS = frozenset({

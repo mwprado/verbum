@@ -6,7 +6,7 @@
 
 Name:           verbum
 Version:        0.5.0
-Release:        89%{?dist}
+Release:        90%{?dist}
 Summary:        Verbum dictionary reader (compatibility metapackage)
 
 License:        MIT
@@ -64,12 +64,13 @@ Headless lexical service with a private Unix socket activated on demand
 by the systemd user manager. Includes the verbum command-line client.
 
 %package api
-Summary:        Optional Verbum HTTP service (pre-v1)
+Summary:        Authenticated read-only Verbum HTTP API 1.0
 Requires:       verbumd = %{version}-%{release}
 
 %description api
-Opt-in localhost HTTP service with a health endpoint. The public lexical
-query contract will be introduced in API version 1.0.
+Opt-in localhost HTTP/JSON lexical API 1.0 with authenticated search,
+dictionary metadata, entries, pagination, embedded media and OpenAPI.
+Uses the existing daemon; no graphical or external web framework dependencies.
 
 %package core
 Summary:        Shared VLF storage, indexing and TEI reader
@@ -108,7 +109,7 @@ Dictionary contents are not distributed.
 
 %install
 install -d %{buildroot}%{python3_sitelib}/verbum
-install -pm0644 verbum/*.py verbum/catalog.toml %{buildroot}%{python3_sitelib}/verbum/
+install -pm0644 verbum/*.py verbum/catalog.toml verbum/openapi.json %{buildroot}%{python3_sitelib}/verbum/
 
 install -d %{buildroot}%{python3_sitelib}/verbum_tools
 install -pm0644 verbum_tools/*.py %{buildroot}%{python3_sitelib}/verbum_tools/
@@ -235,7 +236,8 @@ appstream-util validate-relax --nonet %{buildroot}%{_datadir}/metainfo/%{appid}.
 
 %files api
 %license LICENSE
-%doc docs/SERVICES.md
+%doc docs/SERVICES.md docs/API.md
+%{python3_sitelib}/verbum/openapi.json
 %{_bindir}/verbum-api
 %{python3_sitelib}/verbum/api.py
 %{python3_sitelib}/verbum/__pycache__/api.*.pyc
@@ -305,6 +307,11 @@ appstream-util validate-relax --nonet %{buildroot}%{_datadir}/metainfo/%{appid}.
 %{python3_sitelib}/verbum/__pycache__/tei.*.pyc
 
 %changelog
+* Fri Jan 01 2027 Moacyr Prado - 0.5.0-90
+- Implement the versioned read-only lexical HTTP API 1.0 on verbumd.
+- Add Bearer authentication, scoped dictionaries, bounded paging and media.
+- Ship OpenAPI contract and tests for the HTTP-to-IPC integration.
+
 * Fri Jan 01 2027 Moacyr Prado - 0.5.0-89
 - Split the single SPEC into verbum (compatibility), verbum-gui, verbumd,
   verbum-api, verbum-core and verbum-tools.

@@ -3,7 +3,7 @@ on:
   push:
     branches: [main]
   pull_request:
-    branches: [main]
+    branches: [main, "packaging/**"]
 jobs:
   test:
     runs-on: ubuntu-24.04
@@ -73,6 +73,37 @@ jobs:
           done
           test -S "$runtime/verbumd.sock"
           VERBUM_SOCKET="$runtime/verbumd.sock" verbum list
+          VERBUM_SOCKET="$runtime/verbumd.sock" verbum-api --port 8765 --token-file "$runtime/token" &
+          api=$!
+          trap 'kill "$api" "$daemon" 2>/dev/null || :; wait "$api" "$daemon" 2>/dev/null || :; rm -rf "$runtime"' EXIT
+          python3 - "$runtime/token" <<'PYAPI'
+          import json, pathlib, stat, sys, time, urllib.request, urllib.error
+          base = "http://127.0.0.1:8765"
+          for i in range(50):
+              try:
+                  with urllib.request.urlopen(base + "/v1/health", timeout=2) as r:
+                      assert json.load(r)["api_version"] == "1.0"
+                  break
+              except OSError:
+                  time.sleep(.1)
+          else:
+              raise SystemExit("API failed to start")
+          token_file = pathlib.Path(sys.argv[1])
+          assert stat.S_IMODE(token_file.stat().st_mode) == 0o600
+          with urllib.request.urlopen(base + "/v1/openapi.json") as r:
+              assert json.load(r)["info"]["version"] == "1.0"
+          req = urllib.request.Request(base + "/v1/dictionaries",
+                  headers={"Authorization": "Bearer " + token_file.read_text().strip()})
+          with urllib.request.urlopen(req) as r:
+              assert json.load(r) == {"count": 0, "items": []}
+          try:
+              urllib.request.urlopen(base + "/v1/dictionaries")
+          except urllib.error.HTTPError as r:
+              assert r.code == 401
+              r.close()
+          else:
+              raise AssertionError("API accepted unauthenticated call")
+          PYAPI
           mkdir -p "$GITHUB_WORKSPACE/rpms"
           cp "$top/RPMS/noarch/"*.rpm "$top/SRPMS/"*.rpm "$GITHUB_WORKSPACE/rpms/"
       - name: Publish candidate RPMs and SRPM

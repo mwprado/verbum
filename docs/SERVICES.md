@@ -1,4 +1,4 @@
-# Verbum services — packaging phase (0.5.0)
+# Verbum services — 0.5.0
 
 One source repository, one SPEC, synchronized RPM releases:
 
@@ -7,7 +7,7 @@ One source repository, one SPEC, synchronized RPM releases:
 | verbum | Backward-compatible desktop metapackage | verbum-gui |
 | verbum-gui | GTK4/libadwaita reader and desktop integration | verbumd |
 | verbumd | Lexical daemon, Unix socket and `verbum` CLI | verbum-core |
-| verbum-api | Optional HTTP service, health check only (pre-v1) | verbumd |
+| verbum-api | Optional HTTP API 1.0 (read-only) | verbumd |
 | verbum-core | Shared lexical engine, VLF3 reader and private IPC client | Python, lxml |
 | verbum-tools | Independent dictionary production and repair | verbum-core |
 
@@ -42,7 +42,7 @@ A manually launched daemon can use `verbumd --root /path/to/registry --socket /p
 and clients can set `VERBUM_SOCKET=/path/to/private.sock`. Use a private,
 user-owned directory for the manual socket.
 
-## Optional HTTP service (pre-v1)
+## Optional HTTP API 1.0
 
 ~~~
 sudo dnf install verbum-api
@@ -51,8 +51,9 @@ curl http://127.0.0.1:8765/health
 systemctl --user stop verbum-api.service
 ~~~
 
-The API deliberately has only the health endpoint in this packaging release.
-It is not started by installation and only listens on the IPv4 loopback.
-It does not expose dictionary content. Routes, authentication, licensing,
-pagination, external bindings and the versioned API 1.0 contract will be
-defined in the next phase; the private local IPC is not a public API contract.
+The API is not started by installation and only listens on IPv4 loopback.
+Health and OpenAPI are public on localhost; lexical routes require a Bearer
+token generated in a private file at startup. It calls the same daemon as
+the desktop, never opens VLF files directly, and exposes no write operations.
+See [API 1.0](API.md) for routes, examples, scope, licensing and deployment.
+The private local IPC is not a public API contract.

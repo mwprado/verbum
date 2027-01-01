@@ -1,5 +1,5 @@
 [Unit]
-Description=Verbum HTTP service (pre-v1, health only)
+Description=Verbum lexical HTTP API 1.0
 Requires=verbumd.socket
 After=verbumd.socket
 

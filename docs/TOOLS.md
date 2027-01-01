@@ -5,7 +5,7 @@ Desde 0.5.0-89, um único SPEC gera seis RPMs:
 - verbum: metapacote compatível com a instalação anterior.
 - verbum-gui: interface GTK de consulta.
 - verbumd: serviço lexical local, pastas, pesquisa, mídia e CLI.
-- verbum-api: serviço HTTP opcional (somente health nesta etapa).
+- verbum-api: serviço HTTP opcional (API lexical 1.0 autenticada).
 - verbum-core: formato VLF, API SQLite, registro e leitura TEI.
 - verbum-tools: adaptadores de origem, compilação, auditoria e recuperação.
 
