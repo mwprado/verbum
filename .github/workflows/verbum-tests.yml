@@ -47,7 +47,7 @@ jobs:
           mkdir -p "$top/SOURCES"
           version=$(rpmspec -q --srpm --qf '%{version}' package/verbum.spec)
           git archive --format=tar.gz --prefix="verbum-verbum-$version/" HEAD > "$top/SOURCES/verbum-$version.tar.gz"
-          rpmbuild -bb package/verbum.spec --define "_topdir $top"
+          rpmbuild -ba package/verbum.spec --define "_topdir $top"
           for name in verbum verbum-core verbum-tools verbum-gui verbumd verbum-api; do
             rpm -qp --qf '%{NAME}\n' "$top/RPMS/noarch/$name-$version-"*.rpm | grep -Fx "$name"
           done
@@ -73,3 +73,11 @@ jobs:
           done
           test -S "$runtime/verbumd.sock"
           VERBUM_SOCKET="$runtime/verbumd.sock" verbum list
+          mkdir -p "$GITHUB_WORKSPACE/rpms"
+          cp "$top/RPMS/noarch/"*.rpm "$top/SRPMS/"*.rpm "$GITHUB_WORKSPACE/rpms/"
+      - name: Publish candidate RPMs and SRPM
+        uses: actions/upload-artifact@v4
+        with:
+          name: verbum-fedora-45-rpms
+          path: rpms/*.rpm
+          if-no-files-found: error
