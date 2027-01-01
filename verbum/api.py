@@ -381,8 +381,10 @@ class Handler(BaseHTTPRequestHandler):
             if url.scheme or url.netloc or url.fragment or not url.path.startswith("/"):
                 bad("Invalid request target")
             parts = [unquote(p, encoding="utf-8", errors="strict") for p in url.path[1:].split("/")]
-            parsed = parse_qs(url.query, keep_blank_values=True, strict_parsing=True,
-                              encoding="utf-8", errors="strict", max_num_fields=16)
+            # Python 3.9 strict parsing rejects an empty query string.
+            parsed = (parse_qs(url.query, keep_blank_values=True, strict_parsing=True,
+                               encoding="utf-8", errors="strict", max_num_fields=16)
+                      if url.query else {})
         except (ValueError, UnicodeError):
             bad("Invalid URL or query string")
         if any(len(values) != 1 for values in parsed.values()):
