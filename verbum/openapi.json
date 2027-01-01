@@ -564,9 +564,12 @@
           },
           {
             "$ref": "#/components/parameters/QueryWindow"
+          },
+          {
+            "$ref": "#/components/parameters/QueryScope"
           }
         ],
-        "description": "No global total is implied. window_full means the bounded window reached its cap; more matches may exist. next_offset is null at the end of this window."
+        "description": "Specify dictionary (slug or UUID) or scope=all explicitly, not both. No global total is implied. window_full means the bounded window reached its cap; more matches may exist. next_offset is null at the end of this window."
       },
       "head": {
         "summary": "HEAD — Search entries",
@@ -600,9 +603,12 @@
           },
           {
             "$ref": "#/components/parameters/QueryWindow"
+          },
+          {
+            "$ref": "#/components/parameters/QueryScope"
           }
         ],
-        "description": "No global total is implied. window_full means the bounded window reached its cap; more matches may exist. next_offset is null at the end of this window.",
+        "description": "Specify dictionary (slug or UUID) or scope=all explicitly, not both. No global total is implied. window_full means the bounded window reached its cap; more matches may exist. next_offset is null at the end of this window.",
         "responses": {
           "200": {
             "$ref": "#/components/responses/HeadStatus200"
@@ -690,9 +696,12 @@
           },
           {
             "$ref": "#/components/parameters/QueryWindow"
+          },
+          {
+            "$ref": "#/components/parameters/QueryScope"
           }
         ],
-        "description": "Shortcut for category=synonyms. Returns actual entries from classified dictionaries, not generated lexical information."
+        "description": "Specify dictionary (slug or UUID) or scope=all explicitly, not both. Shortcut for category=synonyms. Returns actual entries from classified dictionaries, not generated lexical information."
       },
       "head": {
         "summary": "HEAD — Search the synonyms category",
@@ -726,9 +735,12 @@
           },
           {
             "$ref": "#/components/parameters/QueryWindow"
+          },
+          {
+            "$ref": "#/components/parameters/QueryScope"
           }
         ],
-        "description": "Shortcut for category=synonyms. Returns actual entries from classified dictionaries, not generated lexical information.",
+        "description": "Specify dictionary (slug or UUID) or scope=all explicitly, not both. Shortcut for category=synonyms. Returns actual entries from classified dictionaries, not generated lexical information.",
         "responses": {
           "200": {
             "$ref": "#/components/responses/HeadStatus200"
@@ -816,9 +828,12 @@
           },
           {
             "$ref": "#/components/parameters/QueryWindow"
+          },
+          {
+            "$ref": "#/components/parameters/QueryScope"
           }
         ],
-        "description": "Shortcut for category=etymological. Returns actual entries from classified dictionaries, not generated lexical information."
+        "description": "Specify dictionary (slug or UUID) or scope=all explicitly, not both. Shortcut for category=etymological. Returns actual entries from classified dictionaries, not generated lexical information."
       },
       "head": {
         "summary": "HEAD — Search the etymological category",
@@ -852,9 +867,12 @@
           },
           {
             "$ref": "#/components/parameters/QueryWindow"
+          },
+          {
+            "$ref": "#/components/parameters/QueryScope"
           }
         ],
-        "description": "Shortcut for category=etymological. Returns actual entries from classified dictionaries, not generated lexical information.",
+        "description": "Specify dictionary (slug or UUID) or scope=all explicitly, not both. Shortcut for category=etymological. Returns actual entries from classified dictionaries, not generated lexical information.",
         "responses": {
           "200": {
             "$ref": "#/components/responses/HeadStatus200"
@@ -942,9 +960,12 @@
           },
           {
             "$ref": "#/components/parameters/QueryWindow"
+          },
+          {
+            "$ref": "#/components/parameters/QueryScope"
           }
         ],
-        "description": "Shortcut for category=phonetic. Returns actual entries from classified dictionaries, not generated lexical information."
+        "description": "Specify dictionary (slug or UUID) or scope=all explicitly, not both. Shortcut for category=phonetic. Returns actual entries from classified dictionaries, not generated lexical information."
       },
       "head": {
         "summary": "HEAD — Search the phonetic category",
@@ -978,9 +999,12 @@
           },
           {
             "$ref": "#/components/parameters/QueryWindow"
+          },
+          {
+            "$ref": "#/components/parameters/QueryScope"
           }
         ],
-        "description": "Shortcut for category=phonetic. Returns actual entries from classified dictionaries, not generated lexical information.",
+        "description": "Specify dictionary (slug or UUID) or scope=all explicitly, not both. Shortcut for category=phonetic. Returns actual entries from classified dictionaries, not generated lexical information.",
         "responses": {
           "200": {
             "$ref": "#/components/responses/HeadStatus200"
@@ -1068,9 +1092,12 @@
           },
           {
             "$ref": "#/components/parameters/QueryWindow"
+          },
+          {
+            "$ref": "#/components/parameters/QueryScope"
           }
         ],
-        "description": "Shortcut for category=regency. Returns actual entries from classified dictionaries, not generated lexical information."
+        "description": "Specify dictionary (slug or UUID) or scope=all explicitly, not both. Shortcut for category=regency. Returns actual entries from classified dictionaries, not generated lexical information."
       },
       "head": {
         "summary": "HEAD — Search the regency category",
@@ -1104,9 +1131,12 @@
           },
           {
             "$ref": "#/components/parameters/QueryWindow"
+          },
+          {
+            "$ref": "#/components/parameters/QueryScope"
           }
         ],
-        "description": "Shortcut for category=regency. Returns actual entries from classified dictionaries, not generated lexical information.",
+        "description": "Specify dictionary (slug or UUID) or scope=all explicitly, not both. Shortcut for category=regency. Returns actual entries from classified dictionaries, not generated lexical information.",
         "responses": {
           "200": {
             "$ref": "#/components/responses/HeadStatus200"
@@ -1194,9 +1224,12 @@
           },
           {
             "$ref": "#/components/parameters/QueryWindow"
+          },
+          {
+            "$ref": "#/components/parameters/QueryScope"
           }
         ],
-        "description": "Shortcut for category=orthographic. Returns actual entries from classified dictionaries, not generated lexical information."
+        "description": "Specify dictionary (slug or UUID) or scope=all explicitly, not both. Shortcut for category=orthographic. Returns actual entries from classified dictionaries, not generated lexical information."
       },
       "head": {
         "summary": "HEAD — Search the orthographic category",
@@ -1230,9 +1263,12 @@
           },
           {
             "$ref": "#/components/parameters/QueryWindow"
+          },
+          {
+            "$ref": "#/components/parameters/QueryScope"
           }
         ],
-        "description": "Shortcut for category=orthographic. Returns actual entries from classified dictionaries, not generated lexical information.",
+        "description": "Specify dictionary (slug or UUID) or scope=all explicitly, not both. Shortcut for category=orthographic. Returns actual entries from classified dictionaries, not generated lexical information.",
         "responses": {
           "200": {
             "$ref": "#/components/responses/HeadStatus200"
@@ -1320,9 +1356,12 @@
           },
           {
             "$ref": "#/components/parameters/QueryWindow"
+          },
+          {
+            "$ref": "#/components/parameters/QueryScope"
           }
         ],
-        "description": "Shortcut for category=bilingual. Returns actual entries from classified dictionaries, not generated lexical information."
+        "description": "Specify dictionary (slug or UUID) or scope=all explicitly, not both. Shortcut for category=bilingual. Returns actual entries from classified dictionaries, not generated lexical information."
       },
       "head": {
         "summary": "HEAD — Search the bilingual category",
@@ -1356,9 +1395,12 @@
           },
           {
             "$ref": "#/components/parameters/QueryWindow"
+          },
+          {
+            "$ref": "#/components/parameters/QueryScope"
           }
         ],
-        "description": "Shortcut for category=bilingual. Returns actual entries from classified dictionaries, not generated lexical information.",
+        "description": "Specify dictionary (slug or UUID) or scope=all explicitly, not both. Shortcut for category=bilingual. Returns actual entries from classified dictionaries, not generated lexical information.",
         "responses": {
           "200": {
             "$ref": "#/components/responses/HeadStatus200"
@@ -1866,6 +1908,132 @@
           }
         }
       }
+    },
+    "/v1/dictionaries/{dictionary}/search": {
+      "get": {
+        "summary": "Search a specific dictionary",
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/OKSearchPage"
+          },
+          "400": {
+            "$ref": "#/components/responses/Status400"
+          },
+          "404": {
+            "$ref": "#/components/responses/Status404"
+          },
+          "405": {
+            "$ref": "#/components/responses/Status405"
+          },
+          "500": {
+            "$ref": "#/components/responses/Status500"
+          },
+          "503": {
+            "$ref": "#/components/responses/Status5032"
+          },
+          "401": {
+            "$ref": "#/components/responses/Status401"
+          },
+          "414": {
+            "$ref": "#/components/responses/Status414"
+          }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/PathDictionary"
+          },
+          {
+            "$ref": "#/components/parameters/QueryQ"
+          },
+          {
+            "$ref": "#/components/parameters/QueryMode"
+          },
+          {
+            "$ref": "#/components/parameters/QueryLanguage"
+          },
+          {
+            "$ref": "#/components/parameters/QueryOrigin"
+          },
+          {
+            "$ref": "#/components/parameters/QueryFunction"
+          },
+          {
+            "$ref": "#/components/parameters/QueryCategory"
+          },
+          {
+            "$ref": "#/components/parameters/QueryLimit"
+          },
+          {
+            "$ref": "#/components/parameters/QueryOffset"
+          },
+          {
+            "$ref": "#/components/parameters/QueryWindow"
+          }
+        ],
+        "description": "Search only the dictionary indicated in the path (slug or UUID). The dictionary and scope query parameters are not accepted here. No global total is implied. window_full means the bounded window reached its cap; more matches may exist. next_offset is null at the end of this window."
+      },
+      "head": {
+        "summary": "HEAD — Search a specific dictionary",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/PathDictionary"
+          },
+          {
+            "$ref": "#/components/parameters/QueryQ"
+          },
+          {
+            "$ref": "#/components/parameters/QueryMode"
+          },
+          {
+            "$ref": "#/components/parameters/QueryLanguage"
+          },
+          {
+            "$ref": "#/components/parameters/QueryOrigin"
+          },
+          {
+            "$ref": "#/components/parameters/QueryFunction"
+          },
+          {
+            "$ref": "#/components/parameters/QueryCategory"
+          },
+          {
+            "$ref": "#/components/parameters/QueryLimit"
+          },
+          {
+            "$ref": "#/components/parameters/QueryOffset"
+          },
+          {
+            "$ref": "#/components/parameters/QueryWindow"
+          }
+        ],
+        "description": "Search only the dictionary indicated in the path (slug or UUID). The dictionary and scope query parameters are not accepted here. No global total is implied. window_full means the bounded window reached its cap; more matches may exist. next_offset is null at the end of this window.",
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/HeadStatus200"
+          },
+          "400": {
+            "$ref": "#/components/responses/HeadStatus400"
+          },
+          "404": {
+            "$ref": "#/components/responses/HeadStatus404"
+          },
+          "405": {
+            "$ref": "#/components/responses/HeadStatus405"
+          },
+          "500": {
+            "$ref": "#/components/responses/HeadStatus500"
+          },
+          "503": {
+            "$ref": "#/components/responses/HeadStatus503"
+          },
+          "401": {
+            "$ref": "#/components/responses/HeadStatus401"
+          },
+          "414": {
+            "$ref": "#/components/responses/HeadStatus414"
+          }
+        }
+      }
     }
   },
   "components": {
@@ -1997,6 +2165,10 @@
           },
           "url": {
             "type": "string"
+          },
+          "search_url": {
+            "type": "string",
+            "description": "Relative search path with the dictionary UUID; append ?q=..."
           }
         },
         "required": [
@@ -2012,7 +2184,8 @@
           "format_version",
           "license",
           "redistributable",
-          "url"
+          "url",
+          "search_url"
         ]
       },
       "Language": {
@@ -2372,6 +2545,23 @@
             "items": {
               "$ref": "#/components/schemas/Hit"
             }
+          },
+          "scope": {
+            "type": "string",
+            "enum": [
+              "dictionary",
+              "all"
+            ]
+          },
+          "dictionary": {
+            "type": "string",
+            "nullable": true,
+            "description": "Selected dictionary slug, null for all"
+          },
+          "dictionary_id": {
+            "type": "string",
+            "nullable": true,
+            "description": "Selected dictionary UUID, null for all"
           }
         },
         "required": [
@@ -2384,7 +2574,10 @@
           "available_in_window",
           "window_full",
           "next_offset",
-          "results"
+          "results",
+          "scope",
+          "dictionary",
+          "dictionary_id"
         ]
       },
       "BrowsePage": {
@@ -2603,7 +2796,7 @@
         "name": "dictionary",
         "in": "query",
         "required": false,
-        "description": "Restrict to an active dictionary slug or UUID.",
+        "description": "Dictionary slug or UUID. Required unless scope=all is supplied; mutually exclusive with scope.",
         "schema": {
           "type": "string",
           "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
@@ -2748,6 +2941,18 @@
         "schema": {
           "type": "boolean",
           "default": false
+        }
+      },
+      "QueryScope": {
+        "name": "scope",
+        "in": "query",
+        "required": false,
+        "description": "Explicitly search all permitted dictionaries. Mutually exclusive with dictionary.",
+        "schema": {
+          "type": "string",
+          "enum": [
+            "all"
+          ]
         }
       }
     },

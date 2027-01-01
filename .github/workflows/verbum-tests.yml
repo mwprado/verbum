@@ -103,6 +103,21 @@ jobs:
               r.close()
           else:
               raise AssertionError("API accepted unauthenticated call")
+          headers = {"Authorization": "Bearer " + token_file.read_text().strip()}
+          def get_json(path, expected=200):
+              req = urllib.request.Request(base + path, headers=headers)
+              try:
+                  r = urllib.request.urlopen(req)
+              except urllib.error.HTTPError as err:
+                  r = err
+              with r:
+                  assert r.code == expected, (path, r.code)
+                  return json.load(r)
+          missing = get_json("/v1/search?q=casa", 400)
+          assert missing["error"]["code"] == "invalid_request"
+          all_sources = get_json("/v1/search?q=casa&scope=all")
+          assert all_sources["scope"] == "all" and not all_sources["results"]
+          get_json("/v1/dictionaries/missing/search?q=casa", 404)
           PYAPI
           mkdir -p "$GITHUB_WORKSPACE/rpms"
           cp "$top/RPMS/noarch/"*.rpm "$top/SRPMS/"*.rpm "$GITHUB_WORKSPACE/rpms/"

@@ -160,7 +160,8 @@ def dictionary_view(m):
             pass
     result.update(languages=declared, language_families=families(m), category=category_for(m),
                   redistributable=m.get("distribution", {}).get("redistributable") is True,
-                  url=dictionary_url(m["slug"]))
+                  url=dictionary_url(m["slug"]),
+                  search_url=dictionary_url(m["id"]) + "/search")
     return result
 
 
@@ -215,8 +216,21 @@ class LexicalAPI:
                 return m
         not_found("Dictionary not found")
 
-    def search(self, params, category=None):
-        only(params, FILTERS | {"q", "mode", "dictionary", "limit", "offset", "window"})
+    def search(self, params, category=None, *, manifest=None):
+        # Never silently search every dictionary. A scoped path or an explicit
+        # query selector is required; an all-sources search is opt-in.
+        selectors = {"dictionary", "scope"}
+        allowed = FILTERS | {"q", "mode", "limit", "offset", "window"}
+        only(params, allowed | selectors if manifest is None else allowed)
+        if manifest is None:
+            if "dictionary" in params and "scope" in params:
+                bad("Use dictionary or scope=all, not both")
+            if "dictionary" in params:
+                manifest = self.dictionary(params["dictionary"])
+            elif params.get("scope") != "all":
+                bad("Select a dictionary by slug or UUID, or explicitly use scope=all")
+        if category and manifest is not None and category_for(manifest) != category:
+            bad("Selected dictionary does not belong to this lexical category")
         if "q" not in params:
             bad("Missing q")
         query = query_text(params["q"], "q")
@@ -233,14 +247,17 @@ class LexicalAPI:
             if "category" in filters and filters["category"] != category:
                 bad("category conflicts with specialized endpoint")
             filters["category"] = category
-        if "dictionary" in params:
+        if manifest is not None:
             # Use the unique ID for the RPC, so an edition replaced during
             # lookup cannot be accessed under a reused slug.
-            filters["dictionary"] = self.dictionary(params["dictionary"])["id"]
+            filters["dictionary"] = manifest["id"]
         hits = self.rpc(self.client.search, query, mode=mode, limit=window, **filters)
         end = min(offset + limit, len(hits))
         results = [hit_view(hit, mode) for hit in hits[offset:end]]
         return {"query": query, "mode": mode, "limit": limit, "offset": offset, "window": window,
+                "scope": "dictionary" if manifest is not None else "all",
+                "dictionary": manifest["slug"] if manifest is not None else None,
+                "dictionary_id": manifest["id"] if manifest is not None else None,
                 "count": len(results), "available_in_window": len(hits),
                 "window_full": len(hits) == window,
                 "next_offset": end if end < len(hits) else None, "results": results}
@@ -292,6 +309,8 @@ class LexicalAPI:
             if len(parts) == 3:
                 only(params, set())
                 return dictionary_view(m), None
+            if len(parts) == 4 and parts[3] == "search":
+                return self.search(params, manifest=m), None
             if parts[3] == "entries":
                 if len(parts) == 4:
                     return self.browse(m, params), None

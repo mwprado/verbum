@@ -23,8 +23,12 @@ systemctl --user stop verbum-api.service. It is not started by installation.
 ~~~sh
 TOKEN=$(cat ~/.config/verbum/api-token)
 printf 'header = "Authorization: Bearer %s"\n' "$TOKEN" |
-  curl --config - -G --data-urlencode 'q=casa' --data-urlencode 'language=pt' \
-    http://127.0.0.1:8765/v1/search
+  curl --config - http://127.0.0.1:8765/v1/dictionaries
+# Use the search_url returned for the desired dictionary (replace the example UUID).
+DICTIONARY=YOUR_DICTIONARY_UUID
+printf 'header = "Authorization: Bearer %s"\n' "$TOKEN" |
+  curl --config - -G --data-urlencode 'q=casa' \
+    "http://127.0.0.1:8765/v1/dictionaries/$DICTIONARY/search"
 unset TOKEN
 ~~~
 
@@ -47,23 +51,26 @@ from /v1/openapi.json or /openapi.json (OpenAPI 3.0.3).
 | /v1/dictionaries/{dictionary} | One dictionary, by slug or UUID |
 | /v1/languages | Language families and counts |
 | /v1/categories | Lexical categories and counts |
-| /v1/search?q=casa | Search across installed sources |
-| /v1/synonyms?q=casa | Search synonym/antonym dictionaries |
-| /v1/regency?q=assistir | Search regency dictionaries |
-| /v1/phonetics?q=casa | Search phonetic dictionaries |
-| /v1/orthography?q=casa | Search orthographic dictionaries |
-| /v1/etymology?q=casa | Search etymological dictionaries |
-| /v1/translations?q=house | Search bilingual/multilingual sources |
+| /v1/dictionaries/{dictionary}/search?q=casa | Search one explicitly selected source (preferred) |
+| /v1/search?q=casa&dictionary=... | Alternative dictionary selector |
+| /v1/search?q=casa&scope=all | Explicit search across all authorized sources |
+| /v1/synonyms?q=casa&dictionary=... | Search synonym/antonym dictionaries |
+| /v1/regency?q=assistir&dictionary=... | Search regency dictionaries |
+| /v1/phonetics?q=casa&dictionary=... | Search phonetic dictionaries |
+| /v1/orthography?q=casa&dictionary=... | Search orthographic dictionaries |
+| /v1/etymology?q=casa&dictionary=... | Search etymological dictionaries |
+| /v1/translations?q=house&dictionary=... | Search bilingual/multilingual sources |
 | /v1/dictionaries/{dictionary}/entries | Browse alphabetically |
 | /v1/dictionaries/{dictionary}/entries/{entry_id} | Retrieve an entry |
 | /v1/entries/{entry_id}?dictionary=... | Alternative entry lookup |
 | /v1/dictionaries/{dictionary}/entries/{entry_id}/media | List embedded resources |
 | /v1/dictionaries/{dictionary}/entries/{entry_id}/media/{media_index} | Retrieve audio or image |
 
-A specialized endpoint selects dictionaries by their primary lexical
+A specialized endpoint checks the selected dictionary's primary lexical
 category; it does not infer synonyms, translations or grammatical data
-from arbitrary definitions. It returns empty results if no matching
-source is installed.
+from arbitrary definitions. Supply a dictionary, or explicitly use scope=all
+to query all authorized sources of that category. An incompatible explicit
+dictionary returns 400; an all-source search without matching sources is empty.
 
 ### Search
 
@@ -73,7 +80,12 @@ source is installed.
 - language: base language (pt, en) or exact declared tag (pt-br).
 - origin, function: exact manifest identifiers.
 - category: category ID from /v1/categories, not its display title.
-- dictionary: slug or UUID, optional.
+- Dictionary selection is mandatory. The preferred route specifies the
+  dictionary in the path (slug or UUID); do not repeat it in the query.
+  For /v1/search and specialized routes, specify either dictionary (slug or
+  UUID) or scope=all (never both). Search without a selector returns 400.
+  An unknown or unauthorized dictionary returns 404. The catalog advertises
+  search_url using the source UUID for convenient client discovery.
 - limit: 1–100, default 20.
 - offset: zero-based, default 0.
 - window: bounded search window, 1–1000, default 100. Limit cannot
@@ -85,6 +97,8 @@ window, not the global total; window_full signals possible truncation.
 A query does not create a persistent snapshot, so a concurrent rebuild
 or source change can change the results.
 
+The search response includes scope, dictionary and dictionary_id even if
+there are no results (both dictionary fields are null for scope=all).
 Each result contains dictionary, entry_id, match, entry and url.
 Entry IDs are local to a dictionary edition, not global. Use the
 supplied URL or the combination of dictionary UUID and entry ID.
@@ -95,7 +109,8 @@ contain index, type, MIME and API URLs rather than storage paths.
 The dictionaries endpoint accepts the same language, origin, function
 and category filters, and returns count and items. Metadata includes
 the original source identity, category, language families, and license
-information when present. No filesystem paths are published.
+information when present. Each item has a search_url pointing to the
+dictionary's scoped search route. No filesystem paths are published.
 
 ### Alphabetical browsing and media
 

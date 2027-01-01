@@ -206,6 +206,7 @@ assert 'verbum.importers' not in sys.modules
             source = fetch("/v1/dictionaries", {"language": "pt", "category": "general"})[0]["items"][0]
             self.assertEqual(source["slug"], self.slug)
             self.assertEqual(source["category"], "general")
+            self.assertEqual(source["search_url"], "/v1/dictionaries/"+source["id"]+"/search")
             self.assertEqual(source["language_families"], ["pt"])
             self.assertNotIn(str(self.root), json.dumps(source))
             self.assertNotIn("path", source)
@@ -218,10 +219,13 @@ assert 'verbum.importers' not in sys.modules
                 data, _ = fetch("/v1/search", {"q":q,"mode":mode,"dictionary":source["id"]})
                 self.assertTrue(data["results"], mode)
                 self.assertEqual(data["results"][0]["entry"]["lemma"], "casa")
-            p1, _ = fetch("/v1/search", {"q":"cas","mode":"prefix","limit":1,"window":10})
+                self.assertEqual(data["scope"], "dictionary")
+                self.assertEqual(data["dictionary"], self.slug)
+                self.assertEqual(data["dictionary_id"], source["id"])
+            p1, _ = fetch(source["search_url"], {"q":"cas","mode":"prefix","limit":1,"window":10})
             self.assertEqual(p1["available_in_window"], 2)
             self.assertEqual(p1["next_offset"], 1)
-            p2, _ = fetch("/v1/search", {"q":"cas","mode":"prefix","limit":1,"window":10,"offset":1})
+            p2, _ = fetch(source["search_url"], {"q":"cas","mode":"prefix","limit":1,"window":10,"offset":1})
             self.assertEqual(p2["results"][0]["entry"]["lemma"], "casar")
             self.assertIsNone(p2["next_offset"])
             hit = p1["results"][0]
@@ -246,13 +250,13 @@ assert 'verbum.importers' not in sys.modules
             fetch(hit["url"]+"/media/99", status=404)
             fetch(source["url"]+"/entries/999", status=404)
             fetch("/v1/dictionaries/missing", status=404)
-            for path, params in (("/v1/search", {}), ("/v1/search", {"q":"casa","limit":0}),
-                                 ("/v1/search", {"q":"casa","mode":"invalid"}),
-                                 ("/v1/search", {"q":"casa","offset":100}),
-                                 ("/v1/search", {"q":"casa","category":"invalid"}),
-                                 ("/v1/search?q=casa&q=casar", None),
-                                 ("/v1/search?q=%XX", None),
-                                 ("/v1/search", {"q":"casa","path":"/tmp"}),
+            for path, params in (("/v1/search", {}), (source["search_url"], {"q":"casa","limit":0}),
+                                 (source["search_url"], {"q":"casa","mode":"invalid"}),
+                                 (source["search_url"], {"q":"casa","offset":100}),
+                                 (source["search_url"], {"q":"casa","category":"invalid"}),
+                                 (source["search_url"]+"?q=casa&q=casar", None),
+                                 (source["search_url"]+"?q=%XX", None),
+                                 (source["search_url"], {"q":"casa","path":"/tmp"}),
                                  (source["url"]+"/entries", {"page":0,"seek":"casa"})):
                 data, _ = fetch(path, params, status=400)
                 self.assertEqual(data["error"]["code"], "invalid_request")
@@ -267,15 +271,46 @@ assert 'verbum.importers' not in sys.modules
         self.client.refresh_folder(self.compiled)
         with self.http_server() as (fetch, _):
             self.assertEqual(fetch("/v1/dictionaries")[0]["count"], 2)
-            hits = fetch("/v1/synonyms", {"q":"casa"})[0]["results"]
+            # Two real sources contain the same headword. Selecting a
+            # dictionary by path, UUID or selector must never mix results.
+            sources = {m["slug"]:m for m in fetch("/v1/dictionaries")[0]["items"]}
+            for slug in (self.slug, other):
+                source = sources[slug]
+                for path, params in ((source["search_url"], {"q":"casa","mode":"exact"}),
+                                     (source["url"]+"/search", {"q":"casa","mode":"exact"}),
+                                     ("/v1/search", {"q":"casa","mode":"exact","dictionary":slug}),
+                                     ("/v1/search", {"q":"casa","mode":"exact","dictionary":source["id"]})):
+                    data = fetch(path, params)[0]
+                    self.assertEqual(data["dictionary"], slug)
+                    self.assertEqual(data["dictionary_id"], source["id"])
+                    self.assertEqual([hit["dictionary"] for hit in data["results"]], [slug])
+                empty = fetch(source["search_url"], {"q":"nonexistent","mode":"exact"})[0]
+                self.assertEqual(empty["count"], 0)
+                self.assertEqual(empty["dictionary"], slug)
+            for path, params in (("/v1/search", {"q":"casa"}),
+                                 ("/v1/search", {"q":"casa","scope":"unknown"}),
+                                 ("/v1/search", {"q":"casa","dictionary":other,"scope":"all"}),
+                                 (sources[other]["search_url"], {"q":"casa","scope":"all"}),
+                                 (sources[other]["search_url"], {"q":"casa","dictionary":self.slug}),
+                                 ("/v1/synonyms", {"q":"casa"}),
+                                 ("/v1/synonyms", {"q":"casa","dictionary":self.slug})):
+                with patch.object(self.client, "search", side_effect=AssertionError("unexpected search")):
+                    fetch(path, params, status=400)
+            all_sources = fetch("/v1/search", {"q":"casa","mode":"exact","scope":"all"})[0]
+            self.assertEqual(all_sources["scope"], "all")
+            self.assertIsNone(all_sources["dictionary_id"])
+            self.assertEqual({hit["dictionary"] for hit in all_sources["results"]}, {self.slug, other})
+            fetch("/v1/dictionaries/missing/search", {"q":"casa"}, status=404)
+            hits = fetch("/v1/synonyms", {"q":"casa","dictionary":other})[0]["results"]
             self.assertEqual([hit["dictionary"] for hit in hits], [other])
-            self.assertEqual(fetch("/v1/regency", {"q":"casa"})[0]["count"], 0)
-            fetch("/v1/regency", {"q":"casa","category":"general"}, status=400)
+            self.assertEqual(fetch("/v1/regency", {"q":"casa","scope":"all"})[0]["count"], 0)
+            fetch("/v1/regency", {"q":"casa","category":"general","scope":"all"}, status=400)
             hidden_url = hits[0]["url"]
         with self.http_server([self.slug]) as (fetch, _):
             self.assertEqual(fetch("/v1/dictionaries")[0]["count"], 1)
-            self.assertEqual(fetch("/v1/search", {"q":"casa","mode":"exact"})[0]["count"], 1)
-            self.assertEqual(fetch("/v1/synonyms", {"q":"casa"})[0]["count"], 0)
+            self.assertEqual(fetch("/v1/search", {"q":"casa","mode":"exact","scope":"all"})[0]["count"], 1)
+            self.assertEqual(fetch("/v1/synonyms", {"q":"casa","scope":"all"})[0]["count"], 0)
+            fetch("/v1/dictionaries/"+other+"/search", {"q":"casa"}, status=404)
             fetch("/v1/dictionaries/"+other, status=404)
             fetch(hidden_url, status=404)
             fetch("/v1/search", {"q":"casa","dictionary":other}, status=404)
@@ -285,7 +320,8 @@ assert 'verbum.importers' not in sys.modules
             spec, _ = fetch("/v1/openapi.json", auth=False)
             self.assertEqual(spec["info"]["version"], "1.0")
             self.assertEqual(spec["openapi"], "3.0.3")
-            self.assertEqual(len(spec["paths"]), 21)
+            self.assertEqual(len(spec["paths"]), 22)
+            self.assertIn("/v1/dictionaries/{dictionary}/search", spec["paths"])
             self.assertIn("/v1/search", spec["paths"])
             self.assertEqual(spec["paths"]["/v1/health"]["get"]["security"], [])
             self.assertNotIn("security", spec["paths"]["/v1/search"]["get"])

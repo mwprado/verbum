@@ -55,5 +55,7 @@ The API is not started by installation and only listens on IPv4 loopback.
 Health and OpenAPI are public on localhost; lexical routes require a Bearer
 token generated in a private file at startup. It calls the same daemon as
 the desktop, never opens VLF files directly, and exposes no write operations.
+Consult /v1/dictionaries first, then use that source’s search_url. All
+searches require a dictionary or an explicit scope=all selector.
 See [API 1.0](API.md) for routes, examples, scope, licensing and deployment.
 The private local IPC is not a public API contract.

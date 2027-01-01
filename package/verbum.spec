@@ -6,7 +6,7 @@
 
 Name:           verbum
 Version:        0.5.0
-Release:        90%{?dist}
+Release:        91%{?dist}
 Summary:        Verbum dictionary reader (compatibility metapackage)
 
 License:        MIT
@@ -307,6 +307,10 @@ appstream-util validate-relax --nonet %{buildroot}%{_datadir}/metainfo/%{appid}.
 %{python3_sitelib}/verbum/__pycache__/tei.*.pyc
 
 %changelog
+* Fri Jan 01 2027 Moacyr Prado - 0.5.0-91
+- Require explicit dictionary selection for all lexical searches.
+- Add dictionary-scoped search route and source identity in results.
+
 * Fri Jan 01 2027 Moacyr Prado - 0.5.0-90
 - Implement the versioned read-only lexical HTTP API 1.0 on verbumd.
 - Add Bearer authentication, scoped dictionaries, bounded paging and media.
