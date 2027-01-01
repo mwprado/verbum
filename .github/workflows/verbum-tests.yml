@@ -60,6 +60,14 @@ jobs:
           dnf -y install "$top/RPMS/noarch/verbum-core-$version-"*.rpm \
             "$top/RPMS/noarch/verbumd-$version-"*.rpm "$top/RPMS/noarch/verbum-api-$version-"*.rpm
           cd /tmp
+          enable_root=$(mktemp -d)
+          mkdir -p "$enable_root/usr/lib/systemd/user"
+          cp /usr/lib/systemd/user/verbum-api.service "$enable_root/usr/lib/systemd/user/"
+          systemctl --root="$enable_root" --global enable verbum-api.service
+          test -L "$enable_root/etc/systemd/user/default.target.wants/verbum-api.service"
+          systemctl --root="$enable_root" --global disable verbum-api.service
+          test ! -L "$enable_root/etc/systemd/user/default.target.wants/verbum-api.service"
+          rm -rf "$enable_root"
           python3 -c 'from verbum.daemon import main; from verbum.api import Handler'
           verbum --root "$(mktemp -d)" list
           runtime=$(mktemp -d)

@@ -1,3 +1,4 @@
+import configparser
 import re
 import unittest
 from pathlib import Path
@@ -45,3 +46,12 @@ class RPMSplitTests(unittest.TestCase):
         self.assertIn("%{_bindir}/verbum-gui", packages["verbum-gui"])
         self.assertIn("%{_bindir}/verbum-api", packages["verbum-api"])
         self.assertIn("%{python3_sitelib}/verbum/openapi.json", packages["verbum-api"])
+
+    def test_api_user_service_optional_login_start(self):
+        source = Path(__file__).resolve().parents[1]
+        unit = configparser.ConfigParser(interpolation=None)
+        unit.read(source / "data/systemd/verbum-api.service")
+        self.assertEqual(unit["Install"]["WantedBy"], "default.target")
+        self.assertEqual(unit["Unit"]["Requires"], "verbumd.socket")
+        self.assertEqual(unit["Unit"]["After"], "verbumd.socket")
+        self.assertEqual(unit["Service"]["ExecStart"], "/usr/bin/verbum-api")
