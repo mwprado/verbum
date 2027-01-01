@@ -52,6 +52,15 @@ systemctl --user stop verbum-api.service
 ~~~
 
 The API is not started by installation and only listens on IPv4 loopback.
+For optional automatic startup at user login (release 92 and later):
+
+~~~
+systemctl --user enable --now verbum-api.service
+systemctl --user disable --now verbum-api.service
+~~~
+
+Use start/stop instead for temporary activation without changing its
+startup preference.
 Health and OpenAPI are public on localhost; lexical routes require a Bearer
 token generated in a private file at startup. It calls the same daemon as
 the desktop, never opens VLF files directly, and exposes no write operations.

@@ -17,8 +17,21 @@ curl http://127.0.0.1:8765/v1/health
 On first start the service creates a random private Bearer token at
 $XDG_CONFIG_HOME/verbum/api-token (default ~/.config/verbum/api-token).
 The token file must be owned by the service user and accessible only by
-that user (0600). To stop the API, run
-systemctl --user stop verbum-api.service. It is not started by installation.
+that user (0600). The API is not started by installation. To opt into
+automatic startup at user login, run:
+
+~~~sh
+systemctl --user enable --now verbum-api.service
+~~~
+
+To stop it and disable automatic startup:
+
+~~~sh
+systemctl --user disable --now verbum-api.service
+~~~
+
+Use systemctl --user start/stop for temporary activation without changing
+the startup preference.
 
 ~~~sh
 TOKEN=$(cat ~/.config/verbum/api-token)
