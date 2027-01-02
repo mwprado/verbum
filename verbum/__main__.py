@@ -47,6 +47,8 @@ def main(argv=None):
     sub.add_parser("folders", help="List registered compiled VLF folders")
     sub.add_parser("active-paths", help="Show the actual VLF files used for reading")
     gui = sub.add_parser("gui", help="Launch the native GNOME interface")
+    gui.add_argument("--server")
+    gui.add_argument("--token-file")
     sub.add_parser("install-desktop", help="Register the Verbum reader for this user")
     media = sub.add_parser("media", help="List or retrieve embedded VLF media")
     media.add_argument("dictionary")
@@ -61,7 +63,7 @@ def main(argv=None):
                 from .gtk import main as gui_main
             except (ImportError, ValueError) as exc:
                 raise ValueError("GTK4, libadwaita and PyGObject are required: " + str(exc)) from exc
-            return gui_main(args.root)
+            return gui_main(args.root, server=args.server, token_file=args.token_file)
         if args.command == "install-desktop":
             from .desktop import install_desktop
             install_desktop()

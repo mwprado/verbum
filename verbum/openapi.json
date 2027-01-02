@@ -2034,6 +2034,192 @@
           }
         }
       }
+    },
+    "/v1/dictionaries/{dictionary}/browse-window": {
+      "get": {
+        "summary": "Browse around an entry",
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/OKBrowseWindow"
+          },
+          "400": {
+            "$ref": "#/components/responses/Status400"
+          },
+          "404": {
+            "$ref": "#/components/responses/Status404"
+          },
+          "405": {
+            "$ref": "#/components/responses/Status405"
+          },
+          "500": {
+            "$ref": "#/components/responses/Status500"
+          },
+          "503": {
+            "$ref": "#/components/responses/Status5032"
+          },
+          "401": {
+            "$ref": "#/components/responses/Status401"
+          },
+          "414": {
+            "$ref": "#/components/responses/Status414"
+          }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/PathDictionary"
+          },
+          {
+            "$ref": "#/components/parameters/QueryEntryId"
+          },
+          {
+            "$ref": "#/components/parameters/QueryBefore"
+          },
+          {
+            "$ref": "#/components/parameters/QueryAfter"
+          }
+        ],
+        "description": "If entry_id is omitted, begin at the first headword."
+      },
+      "head": {
+        "summary": "HEAD — Browse around an entry",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/PathDictionary"
+          },
+          {
+            "$ref": "#/components/parameters/QueryEntryId"
+          },
+          {
+            "$ref": "#/components/parameters/QueryBefore"
+          },
+          {
+            "$ref": "#/components/parameters/QueryAfter"
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/HeadStatus200"
+          },
+          "400": {
+            "$ref": "#/components/responses/HeadStatus400"
+          },
+          "404": {
+            "$ref": "#/components/responses/HeadStatus404"
+          },
+          "405": {
+            "$ref": "#/components/responses/HeadStatus405"
+          },
+          "500": {
+            "$ref": "#/components/responses/HeadStatus500"
+          },
+          "503": {
+            "$ref": "#/components/responses/HeadStatus503"
+          },
+          "401": {
+            "$ref": "#/components/responses/HeadStatus401"
+          },
+          "414": {
+            "$ref": "#/components/responses/HeadStatus414"
+          }
+        },
+        "description": "If entry_id is omitted, begin at the first headword."
+      }
+    },
+    "/v1/dictionaries/{dictionary}/navigate": {
+      "get": {
+        "summary": "Navigate an entry or alphabetical tab",
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/OKNavigation"
+          },
+          "400": {
+            "$ref": "#/components/responses/Status400"
+          },
+          "404": {
+            "$ref": "#/components/responses/Status404"
+          },
+          "405": {
+            "$ref": "#/components/responses/Status405"
+          },
+          "500": {
+            "$ref": "#/components/responses/Status500"
+          },
+          "503": {
+            "$ref": "#/components/responses/Status5032"
+          },
+          "401": {
+            "$ref": "#/components/responses/Status401"
+          },
+          "414": {
+            "$ref": "#/components/responses/Status414"
+          }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/PathDictionary"
+          },
+          {
+            "$ref": "#/components/parameters/QueryEntryId"
+          },
+          {
+            "$ref": "#/components/parameters/QueryDirection"
+          },
+          {
+            "$ref": "#/components/parameters/QueryLetter"
+          },
+          {
+            "$ref": "#/components/parameters/QueryEdge"
+          }
+        ],
+        "description": "Use letter/edge or entry_id/direction; direction -1 and 1 require entry_id."
+      },
+      "head": {
+        "summary": "HEAD — Navigate an entry or alphabetical tab",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/PathDictionary"
+          },
+          {
+            "$ref": "#/components/parameters/QueryEntryId"
+          },
+          {
+            "$ref": "#/components/parameters/QueryDirection"
+          },
+          {
+            "$ref": "#/components/parameters/QueryLetter"
+          },
+          {
+            "$ref": "#/components/parameters/QueryEdge"
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/HeadStatus200"
+          },
+          "400": {
+            "$ref": "#/components/responses/HeadStatus400"
+          },
+          "404": {
+            "$ref": "#/components/responses/HeadStatus404"
+          },
+          "405": {
+            "$ref": "#/components/responses/HeadStatus405"
+          },
+          "500": {
+            "$ref": "#/components/responses/HeadStatus500"
+          },
+          "503": {
+            "$ref": "#/components/responses/HeadStatus503"
+          },
+          "401": {
+            "$ref": "#/components/responses/HeadStatus401"
+          },
+          "414": {
+            "$ref": "#/components/responses/HeadStatus414"
+          }
+        },
+        "description": "Use letter/edge or entry_id/direction; direction -1 and 1 require entry_id."
+      }
     }
   },
   "components": {
@@ -2169,6 +2355,9 @@
           "search_url": {
             "type": "string",
             "description": "Relative search path with the dictionary UUID; append ?q=..."
+          },
+          "display_name": {
+            "type": "string"
           }
         },
         "required": [
@@ -2263,6 +2452,17 @@
           },
           "fullsize_mime": {
             "type": "string"
+          },
+          "archive": {
+            "type": "string",
+            "enum": [
+              "gb_hwd_pron",
+              "us_hwd_pron",
+              "exa_pron",
+              "sfx",
+              "sound",
+              "picture"
+            ]
           }
         },
         "required": [
@@ -2487,6 +2687,10 @@
           },
           "url": {
             "type": "string"
+          },
+          "index": {
+            "type": "string",
+            "description": "Alphabetical index tab"
           }
         },
         "required": [
@@ -2705,6 +2909,87 @@
         "required": [
           "count",
           "items"
+        ]
+      },
+      "BrowseWindow": {
+        "type": "object",
+        "properties": {
+          "hits": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Hit"
+            }
+          },
+          "entry_id": {
+            "type": "integer",
+            "format": "int64",
+            "nullable": true
+          },
+          "has_before": {
+            "type": "boolean"
+          },
+          "has_after": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "hits",
+          "entry_id",
+          "has_before",
+          "has_after"
+        ]
+      },
+      "Navigation": {
+        "type": "object",
+        "properties": {
+          "hit": {
+            "type": "object",
+            "properties": {
+              "dictionary": {
+                "type": "string"
+              },
+              "entry_id": {
+                "type": "integer",
+                "minimum": 1,
+                "format": "int64"
+              },
+              "entry": {
+                "$ref": "#/components/schemas/Entry"
+              },
+              "match": {
+                "type": "string",
+                "enum": [
+                  "exact",
+                  "prefix",
+                  "fulltext",
+                  "phrase",
+                  "all_terms",
+                  "partial",
+                  "similar",
+                  "browse"
+                ]
+              },
+              "url": {
+                "type": "string"
+              },
+              "index": {
+                "type": "string",
+                "description": "Alphabetical index tab"
+              }
+            },
+            "required": [
+              "dictionary",
+              "entry_id",
+              "entry",
+              "match",
+              "url"
+            ],
+            "nullable": true,
+            "description": "A hit, or null at an empty tab or dictionary boundary."
+          }
+        },
+        "required": [
+          "hit"
         ]
       }
     },
@@ -2953,6 +3238,74 @@
           "enum": [
             "all"
           ]
+        }
+      },
+      "QueryEntryId": {
+        "name": "entry_id",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "type": "integer",
+          "minimum": 1,
+          "format": "int64"
+        }
+      },
+      "QueryBefore": {
+        "name": "before",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100,
+          "default": 20
+        }
+      },
+      "QueryAfter": {
+        "name": "after",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100,
+          "default": 59
+        }
+      },
+      "QueryDirection": {
+        "name": "direction",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "type": "integer",
+          "enum": [
+            -1,
+            0,
+            1
+          ],
+          "default": 0
+        }
+      },
+      "QueryLetter": {
+        "name": "letter",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "type": "string",
+          "pattern": "^[A-Za-z#]$"
+        }
+      },
+      "QueryEdge": {
+        "name": "edge",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "type": "string",
+          "enum": [
+            "first",
+            "last"
+          ],
+          "default": "first"
         }
       }
     },
@@ -3217,6 +3570,26 @@
       },
       "HeadStatus414": {
         "description": "Request target too long"
+      },
+      "OKBrowseWindow": {
+        "description": "Ordered window around an entry",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/BrowseWindow"
+            }
+          }
+        }
+      },
+      "OKNavigation": {
+        "description": "A lexical anchor or adjacent entry",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Navigation"
+            }
+          }
+        }
       }
     }
   }

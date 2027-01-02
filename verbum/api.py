@@ -147,7 +147,7 @@ def dictionary_view(m):
     declared = list(dict.fromkeys(x for x in [m.get("language"), *extra] if isinstance(x, str)))
     result = {k: m.get(k) for k in ("id", "slug", "title", "language", "origin", "function",
                                     "format_version", "license")}
-    for key in ("edition", "edition_title", "license_type"):
+    for key in ("edition", "edition_title", "license_type", "display_name"):
         if isinstance(m.get(key), str):
             result[key] = m[key]
     reference = m.get("license_reference")
@@ -168,6 +168,8 @@ def dictionary_view(m):
 def media_view(ref, index, url):
     result = {"index": index, "type": ref.get("type"), "mime": ref.get("mime"),
               "url": f"{url}/media/{index}"}
+    if ref.get("archive") in {"gb_hwd_pron", "us_hwd_pron", "exa_pron", "sfx", "sound", "picture"}:
+        result["archive"] = ref["archive"]
     if ref.get("fullsize_sha256"):
         result["fullsize_url"] = result["url"] + "?fullsize=true"
         result["fullsize_mime"] = ref.get("fullsize_mime")
@@ -179,8 +181,11 @@ def hit_view(hit, default_match):
     url = entry_url(slug, entry_id)
     entry = dict(hit["entry"])
     entry["media"] = [media_view(ref, i, url) for i, ref in enumerate(entry.get("media", []))]
-    return {"dictionary": slug, "entry_id": entry_id, "match": hit.get("match", default_match),
-            "entry": entry, "url": url}
+    result = {"dictionary": slug, "entry_id": entry_id, "match": hit.get("match", default_match),
+              "entry": entry, "url": url}
+    if "index" in hit:
+        result["index"] = hit["index"]
+    return result
 
 
 class LexicalAPI:
@@ -278,6 +283,34 @@ class LexicalAPI:
         data = self.rpc(self.client.browse, manifest["id"], page=page, page_size=size, seek=seek)
         return {**data, "hits": [hit_view(hit, "browse") for hit in data["hits"]]}
 
+    def browse_window(self, manifest, params):
+        only(params, {"entry_id", "before", "after"})
+        entry_id = number(params["entry_id"], "entry_id", 1, 2**63-1) if "entry_id" in params else None
+        before = number(params.get("before", "20"), "before", 0, 100)
+        after = number(params.get("after", "59"), "after", 0, 100)
+        data = self.rpc(self.client.browse_window, manifest["id"], entry_id, before=before, after=after)
+        return {**data, "hits": [hit_view(hit, "browse") for hit in data["hits"]]}
+
+    def navigate(self, manifest, params):
+        only(params, {"entry_id", "direction", "letter", "edge"})
+        if "letter" in params:
+            if "entry_id" in params or "direction" in params:
+                bad("Use letter or entry_id/direction, not both")
+            letter = params["letter"].upper()
+            edge = params.get("edge", "first")
+            if not re.fullmatch(r"[A-Z#]", letter) or edge not in ("first", "last"):
+                bad("Invalid letter or edge")
+            hit = self.rpc(self.client.browse_entry, manifest["id"], letter=letter, edge=edge)
+        else:
+            if "edge" in params:
+                bad("edge requires letter")
+            direction = params.get("direction", "0")
+            if direction not in ("-1", "0", "1") or direction != "0" and "entry_id" not in params:
+                bad("Invalid direction; an adjacent entry requires entry_id")
+            entry_id = number(params["entry_id"], "entry_id", 1, 2**63-1) if "entry_id" in params else None
+            hit = self.rpc(self.client.browse_entry, manifest["id"], entry_id, direction=int(direction))
+        return {"hit": hit_view(hit, "browse") if hit else None}
+
     def route(self, parts, params):
         """Return (JSON result, optional MIME) or (binary result, MIME)."""
         if parts == ["v1", "dictionaries"]:
@@ -311,6 +344,10 @@ class LexicalAPI:
                 return dictionary_view(m), None
             if len(parts) == 4 and parts[3] == "search":
                 return self.search(params, manifest=m), None
+            if len(parts) == 4 and parts[3] == "browse-window":
+                return self.browse_window(m, params), None
+            if len(parts) == 4 and parts[3] == "navigate":
+                return self.navigate(m, params), None
             if parts[3] == "entries":
                 if len(parts) == 4:
                     return self.browse(m, params), None
