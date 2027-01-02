@@ -74,6 +74,8 @@ from /v1/openapi.json or /openapi.json (OpenAPI 3.0.3).
 | /v1/etymology?q=casa&dictionary=... | Search etymological dictionaries |
 | /v1/translations?q=house&dictionary=... | Search bilingual/multilingual sources |
 | /v1/dictionaries/{dictionary}/entries | Browse alphabetically |
+| /v1/dictionaries/{dictionary}/browse-window | Bounded window around entry_id |
+| /v1/dictionaries/{dictionary}/navigate | Alphabetical tab or adjacent entry |
 | /v1/dictionaries/{dictionary}/entries/{entry_id} | Retrieve an entry |
 | /v1/entries/{entry_id}?dictionary=... | Alternative entry lookup |
 | /v1/dictionaries/{dictionary}/entries/{entry_id}/media | List embedded resources |
@@ -132,6 +134,12 @@ includes page, page_size, total, pages and hits. An out-of-range page
 is clamped to the final page. Use ?seek=casa&page_size=20 to jump to
 the page containing or nearest the normalized headword, not to filter
 the result set; do not combine seek with page.
+
+Remote GUI navigation uses browse-window (optional entry_id, before and
+after each 0–100) and navigate (letter/edge=first|last or
+entry_id/direction=-1|0|1). The latter returns hit=null at an empty tab
+or boundary; the former returns hits, entry_id, has_before and has_after.
+These additive routes were introduced in release 93.
 
 Media indexes start at zero. Fetch ?fullsize=true only when the
 resource advertises fullsize_url. Only embedded audio and image media

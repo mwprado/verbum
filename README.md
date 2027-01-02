@@ -18,7 +18,7 @@ Existing local registry and VLF files are reused.
 
 ## Packages and compilation
 
-Install `verbum-gui` (or the compatibility metapackage `verbum`) for GTK consultation, `verbumd` for the headless lexical service and CLI, or `verbum-tools` for independent compilation and repair. The optional `verbum-api` provides authenticated read-only lexical HTTP API 1.0. See [API contract](docs/API.md). All RPMs are produced by one SPEC. See [Services](docs/SERVICES.md) and [Verbum Tools](docs/TOOLS.md). No source import or OCR dependencies are needed by the reader.
+Install `verbum-gui` (or the compatibility metapackage `verbum`) for GTK consultation, `verbumd` for the headless lexical service and CLI, or `verbum-tools` for independent compilation and repair. The optional `verbum-api` provides authenticated read-only lexical HTTP API 1.0. The desktop can also connect to a remote Verbum API via the Connection menu or `verbum-gui --server URL --token-file FILE`. See [API contract](docs/API.md). All RPMs are produced by one SPEC. See [Services](docs/SERVICES.md) and [Verbum Tools](docs/TOOLS.md). No source import or OCR dependencies are needed by the reader.
 
 ```sh
 verbum-tools compile --format longman /path/ldoce5 --output ~/compiled

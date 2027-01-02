@@ -6,7 +6,7 @@
 
 Name:           verbum
 Version:        0.5.0
-Release:        92%{?dist}
+Release:        93%{?dist}
 Summary:        Verbum dictionary reader (compatibility metapackage)
 
 License:        MIT
@@ -32,6 +32,7 @@ BuildRequires:  python3-tomli
 %endif
 
 Requires:       %{name}-gui = %{version}-%{release}
+Requires:       verbumd = %{version}-%{release}
 
 %description
 Compatibility package for the Verbum native dictionary reader. Installs
@@ -39,7 +40,8 @@ verbum-gui and its lexical service dependencies.
 
 %package gui
 Summary:        Native GTK4/libadwaita dictionary reader for Verbum
-Requires:       verbumd = %{version}-%{release}
+Requires:       %{name}-core = %{version}-%{release}
+Recommends:     verbumd = %{version}-%{release}
 Requires:       python3-gobject
 Requires:       gobject-introspection
 Requires:       python3-cairo
@@ -127,9 +129,8 @@ chmod 0755 %{buildroot}%{_bindir}/verbum
 
 cat > %{buildroot}%{_bindir}/verbum-gui <<'EOF'
 #!%{__python3}
-import sys
-from verbum.__main__ import main
-raise SystemExit(main([*sys.argv[1:], "gui"]))
+from verbum.gtk import cli_main
+raise SystemExit(cli_main())
 EOF
 chmod 0755 %{buildroot}%{_bindir}/verbum-gui
 
@@ -253,6 +254,8 @@ appstream-util validate-relax --nonet %{buildroot}%{_datadir}/metainfo/%{appid}.
 %{python3_sitelib}/verbum/__pycache__/__init__.*.pyc
 %{python3_sitelib}/verbum/client.py
 %{python3_sitelib}/verbum/__pycache__/client.*.pyc
+%{python3_sitelib}/verbum/remote.py
+%{python3_sitelib}/verbum/__pycache__/remote.*.pyc
 %{python3_sitelib}/verbum/core.py
 %{python3_sitelib}/verbum/__pycache__/core.*.pyc
 %{python3_sitelib}/verbum/catalog.py
@@ -307,6 +310,11 @@ appstream-util validate-relax --nonet %{buildroot}%{_datadir}/metainfo/%{appid}.
 %{python3_sitelib}/verbum/__pycache__/tei.*.pyc
 
 %changelog
+* Fri Jan 01 2027 Moacyr Prado - 0.5.0-93
+- Add read-only remote GUI connection over the existing lexical HTTP API.
+- Keep local mode available, make verbumd a weak GUI dependency.
+- Add bounded remote alphabet navigation and media support.
+
 * Fri Jan 01 2027 Moacyr Prado - 0.5.0-92
 - Allow optional activation of verbum-api at user login through systemd.
 - Document enable/disable and test installed unit enablement.

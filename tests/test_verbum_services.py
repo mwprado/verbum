@@ -315,12 +315,47 @@ assert 'verbum.importers' not in sys.modules
             fetch(hidden_url, status=404)
             fetch("/v1/search", {"q":"casa","dictionary":other}, status=404)
 
+    def test_remote_reader(self):
+        from verbum.remote import RemoteClient, server_url
+        self.client.refresh_folder(self.compiled)
+        with self.http_server() as (fetch, http):
+            reader = RemoteClient(f"http://127.0.0.1:{http.server_port}", "a"*43)
+            sources = reader.connect()
+            self.assertEqual([m["slug"] for m in sources], [self.slug])
+            hits = reader.search("casa", dictionary=self.slug, mode="exact")
+            self.assertEqual(hits[0]["entry"]["lemma"], "casa")
+            self.assertEqual(len(reader.search("casa", mode="exact")), 1)
+            first = reader.browse_entry(self.slug, letter="C", edge="first")
+            self.assertEqual(first["entry"]["lemma"], "casa")
+            last = reader.browse_entry(self.slug, letter="C", edge="last")
+            self.assertEqual(last["entry"]["lemma"], "casar")
+            self.assertEqual(reader.browse_entry(self.slug, first["entry_id"], direction=1)["entry_id"], last["entry_id"])
+            self.assertIsNone(reader.browse_entry(self.slug, last["entry_id"], direction=1))
+            self.assertIsNone(reader.browse_entry(self.slug, letter="Z"))
+            window = reader.browse_window(self.slug, last["entry_id"], before=1, after=0)
+            self.assertEqual(window["entry_id"], last["entry_id"])
+            self.assertEqual(len(window["hits"]), 2)
+            self.assertEqual(reader.get_media(self.slug, first["entry_id"], 0), (b"ID3synthetic", "audio/mpeg"))
+            fetch("/v1/dictionaries/"+self.slug+"/navigate", {"letter":"C","entry_id":first["entry_id"]}, status=400)
+            fetch("/v1/dictionaries/"+self.slug+"/browse-window", {"before":101}, status=400)
+            with self.assertRaises(ValueError):
+                RemoteClient(reader.url, "b"*43).connect()
+            cancel = threading.Event()
+            cancel.set()
+            with self.assertRaises(ImportCancelled):
+                reader.search("casa", cancel=cancel)
+        for url in ("http://192.168.1.9:8765", "http://example.org", "https://user:pass@example.org",
+                    "https://example.org?token=abc", "file:///tmp"):
+            with self.assertRaises(ValueError):
+                server_url(url)
+        self.assertEqual(server_url("https://nas.local/verbum/"),"https://nas.local/verbum")
+
     def test_openapi(self):
         with self.http_server() as (fetch, _):
             spec, _ = fetch("/v1/openapi.json", auth=False)
             self.assertEqual(spec["info"]["version"], "1.0")
             self.assertEqual(spec["openapi"], "3.0.3")
-            self.assertEqual(len(spec["paths"]), 22)
+            self.assertEqual(len(spec["paths"]), 24)
             self.assertIn("/v1/dictionaries/{dictionary}/search", spec["paths"])
             self.assertIn("/v1/search", spec["paths"])
             self.assertEqual(spec["paths"]["/v1/health"]["get"]["security"], [])

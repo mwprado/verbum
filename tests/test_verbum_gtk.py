@@ -113,6 +113,78 @@ class GtkTests(unittest.TestCase):
                     daemon.shutdown()
                     worker.join(5)
 
+    def test_gui_remote_http_reader(self):
+        import threading, time
+        from gi.repository import GLib
+        from verbum.client import Client
+        from verbum.api import APIHTTPServer
+        from verbum.daemon import LexicalServer
+        from verbum.remote import RemoteClient
+        from verbum.gtk import Application, Window
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            builder = Registry(root / "builder")
+            result = builder.import_entries(
+                dict(title="Remote demo", language="en", origin="remote", function="general", license="CC0"),
+                [{"lemma":"alpha","definition":"First synthetic entry"},
+                 {"lemma":"beta","definition":"Second synthetic entry"}])
+            convert_dictionary(builder, result["slug"], root / "compiled")
+            registry = Registry(root / "reader", vlf3_only=True)
+            registry.refresh_folder(root / "compiled")
+            with LexicalServer(registry, root / "remote.sock") as daemon:
+                dt = threading.Thread(target=daemon.serve_forever, kwargs={"poll_interval": .01})
+                dt.start()
+                try:
+                    with APIHTTPServer(("127.0.0.1", 0), Client(root / "remote.sock", activate=False), "c"*43) as http:
+                        ht = threading.Thread(target=http.serve_forever, kwargs={"poll_interval": .01})
+                        ht.start()
+                        try:
+                            remote = RemoteClient(f"http://127.0.0.1:{http.server_port}", "c"*43)
+                            # Start in a remote-only machine without a local daemon.
+                            app = Application(registry=Client(root / "missing.sock", activate=False))
+                            app.set_application_id("io.github.mwprado.Verbum.TestRemote")
+                            self.assertTrue(app.register(None))
+                            win = Window(app, app.registry)
+                            try:
+                                self.assertIsNone(win.dictionary.get_row_at_index(0))
+                                # Use the same switch path as the connection dialog.
+                                win.switch_connection(remote)
+                                deadline = time.monotonic()+5
+                                while win.connecting and time.monotonic()<deadline:
+                                    while GLib.MainContext.default().pending():
+                                        GLib.MainContext.default().iteration(False)
+                                    time.sleep(.01)
+                                self.assertFalse(win.connecting)
+                                self.assertIs(win.registry, remote)
+                                self.assertIsNotNone(win.dictionary.get_row_at_index(0))
+                                self.assertIn("127.0.0.1", win.connection_label.get_text())
+                                win.work = lambda fn, done, **kwargs: done(fn(), None)
+                                win.search.set_text("beta")
+                                win.run_search_now()
+                                self.assertEqual(win.results.get_selected_row().hit["entry"]["lemma"], "beta")
+                                win.search.set_text("")
+                                win.run_search_now()
+                                win.jump_browse("B")
+                                self.assertEqual(win.results.get_selected_row().hit["entry"]["lemma"], "beta")
+                                win.show_preferences()
+                                self.assertEqual(win.remove_buttons, [])
+                                win.preferences.hide()
+                                win.switch_connection(registry)
+                                self.assertIs(win.registry, registry)
+                                self.assertEqual(win.connection_label.get_text(), "Biblioteca local")
+                                win.show_preferences()
+                                self.assertEqual(len(win.remove_buttons), 1)
+                            finally:
+                                win.on_close()
+                                win.destroy()
+                        finally:
+                            http.shutdown()
+                            ht.join(5)
+                finally:
+                    daemon.shutdown()
+                    dt.join(5)
+
     def test_rebuild_indexes_button(self):
         import sqlite3
         from verbum.gtk import Application, Window

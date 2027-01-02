@@ -51,6 +51,11 @@ jobs:
           for name in verbum verbum-core verbum-tools verbum-gui verbumd verbum-api; do
             rpm -qp --qf '%{NAME}\n' "$top/RPMS/noarch/$name-$version-"*.rpm | grep -Fx "$name"
           done
+          if rpm -qpR "$top/RPMS/noarch/verbum-gui-$version-"*.rpm | grep -E '^verbumd([[:space:]]|$)'; then
+            echo "Remote GUI must not have a hard daemon dependency"
+            exit 1
+          fi
+          rpm -qpR "$top/RPMS/noarch/verbum-gui-$version-"*.rpm | grep -E '^verbum-core([[:space:]]|$)'
           for name in verbumd verbum-core verbum-api; do
             if rpm -qpR "$top/RPMS/noarch/$name-$version-"*.rpm | grep -Ei 'gtk4|libadwaita|python3-gobject|gstreamer'; then
               echo "Unexpected graphical dependency in $name"

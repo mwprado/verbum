@@ -11,7 +11,8 @@ gi.require_version("Adw", "1")
 gi.require_version("Gdk", "4.0")
 from gi.repository import Adw, Gdk, Gio, GLib, Gtk, Pango
 
-from .client import Client, reader
+from .client import reader
+from .remote import RemoteClient
 from .indexes import tab as lexical_index
 from .result_labels import result_labels
 from .taxonomy import (
@@ -95,6 +96,8 @@ class Window(Adw.ApplicationWindow):
     def __init__(self, app, registry):
         super().__init__(application=app, title="Verbum", default_width=1120, default_height=760)
         self.registry = registry
+        self.connecting = False
+        self.manifests = []
 
         # The # + A..Z strip must behave like narrow physical-dictionary tabs,
         # not like 27 full GNOME buttons.  Scope the override to this class.
@@ -180,6 +183,12 @@ class Window(Adw.ApplicationWindow):
         sidebar_title.set_margin_top(10)
         sidebar_title.set_selectable(False)
         left.append(sidebar_title)
+        self.connection_label = Gtk.Label(xalign=0, margin_start=12, margin_end=12,
+                                          ellipsize=Pango.EllipsizeMode.END)
+        self.connection_label.add_css_class("dim-label")
+        self.connection_label.add_css_class("caption")
+        left.append(self.connection_label)
+        self.update_connection_label()
         self.dictionary = Gtk.ListBox(selection_mode=Gtk.SelectionMode.SINGLE)
         self.dictionary.add_css_class("navigation-sidebar")
         self.dictionary.set_header_func(self.dictionary_section_header)
@@ -221,7 +230,8 @@ class Window(Adw.ApplicationWindow):
             self.add_action(action)
             return action
         add_action("preferences", self.show_preferences)
-        add_action("new-window", lambda *_: self.get_application().new_window())
+        add_action("new-window", lambda *_: self.get_application().new_window(self.registry))
+        add_action("connection", self.show_connection)
         add_action("about", self.show_about)
         add_action("fullscreen", lambda *_: self.unfullscreen() if self.is_fullscreen() else self.fullscreen())
         self.copy_entry_action = add_action("copy-entry", self.copy_entry)
@@ -251,7 +261,7 @@ class Window(Adw.ApplicationWindow):
             [(tr("Copiar verbete"), "win.copy-entry")],
             [(tr("Aumentar texto"), "win.zoom-in"), (tr("Diminuir texto"), "win.zoom-out"), (tr("Restaurar zoom"), "win.zoom-reset"), (tr("Fonte com serifa"), "win.serif")],
             [(tr("Tela cheia"), "win.fullscreen")],
-            [(tr("Preferências"), "win.preferences"), (tr("Sobre o Verbum"), "win.about")],
+            [(tr("Conexão…"), "win.connection"), (tr("Preferências"), "win.preferences"), (tr("Sobre o Verbum"), "win.about")],
         ]:
             section = Gio.Menu()
             for title, action in items:
@@ -393,8 +403,8 @@ class Window(Adw.ApplicationWindow):
         self.get_application().set_accels_for_action("win.copy-entry", ["<Control><Shift>c"])
         self.search.connect("changed", self.schedule_search)
         self.search.connect("activate", lambda *_: self.run_search_now())
-        self.refresh_dictionaries()
         self.show_empty()
+        self.refresh_dictionaries()
 
     @staticmethod
     def close_overlay(split):
@@ -428,7 +438,9 @@ class Window(Adw.ApplicationWindow):
 
     def show_empty(self, title=None, description=None):
         title = title or tr("Buscar verbetes")
-        description = description or tr("Digite uma palavra ou cadastre uma pasta de dicionários VLF.")
+        description = description or (tr("Selecione um dicionário do servidor ou altere a conexão.")
+                                       if isinstance(self.registry, RemoteClient) else
+                                       tr("Digite uma palavra ou cadastre uma pasta de dicionários VLF."))
         self.reset_detail()
         self.word_previous.set_sensitive(False)
         self.word_next.set_sensitive(False)
@@ -464,10 +476,101 @@ class Window(Adw.ApplicationWindow):
                 title = "Luft — Verbal"
         return title
 
+    def update_connection_label(self):
+        remote = isinstance(self.registry, RemoteClient)
+        text = self.registry.url if remote else tr("Biblioteca local")
+        self.connection_label.set_text(text)
+        self.connection_label.set_tooltip_text(text)
+        self.set_title("Verbum — " + text if remote else "Verbum")
+
     def refresh_dictionaries(self):
         old_dictionary = self.selected_dictionary()
-        self.manifests = self.registry.list()
-        self.populate_sidebar(old_dictionary)
+        backend = self.registry
+        def complete(manifests, error):
+            if self.registry is not backend:
+                return
+            if error:
+                self.status.set_text(str(error))
+                self.show_empty(tr("Biblioteca indisponível"), tr("Abra Conexão no menu para selecionar o servidor."))
+                return
+            self.manifests = manifests
+            self.populate_sidebar(old_dictionary)
+            if self.preferences is not None and isinstance(backend, RemoteClient):
+                self.populate_preferences()
+        if isinstance(backend, RemoteClient):
+            self.status.set_text(tr("Carregando catálogo remoto…"))
+            self.work(backend.connect, complete, pool=self.library_pool)
+        else:
+            try:
+                complete(backend.list(), None)
+            except (OSError, ValueError) as exc:
+                complete(None, exc)
+
+    def show_connection(self, *_):
+        if self.connecting or getattr(self, "folder_busy", False) or self.rebuild_dialog is not None:
+            return
+        remote = isinstance(self.registry, RemoteClient)
+        dialog = Adw.MessageDialog(transient_for=self, heading=tr("Conexão lexical"),
+                                    body=tr("Servidor HTTPS ou túnel SSH local. A consulta remota é somente leitura."))
+        fields = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        url = Gtk.Entry(placeholder_text="https://nas.local/verbum", text=self.registry.url if remote else "")
+        token = Gtk.PasswordEntry(placeholder_text=tr("Token Bearer do servidor"), show_peek_icon=True)
+        fields.append(label(tr("URL do servidor")))
+        fields.append(url)
+        fields.append(label(tr("Token")))
+        fields.append(token)
+        dialog.set_extra_child(fields)
+        dialog.add_response("cancel", tr("Cancelar"))
+        dialog.add_response("local", tr("Biblioteca local"))
+        dialog.add_response("remote", tr("Conectar"))
+        dialog.set_response_appearance("remote", Adw.ResponseAppearance.SUGGESTED)
+        dialog.set_close_response("cancel")
+        def response(_, choice):
+            if choice == "cancel" or self.closed:
+                return
+            if choice == "remote":
+                try:
+                    backend = RemoteClient(url.get_text(), token.get_text().strip())
+                except ValueError as exc:
+                    self.show_error_dialog(tr("Conexão inválida"), exc)
+                    return
+            else:
+                try:
+                    backend = reader(self.get_application().local_root)
+                except (OSError, ValueError) as exc:
+                    self.show_error_dialog(tr("Biblioteca local indisponível"), exc)
+                    return
+            token.set_text("")
+            self.switch_connection(backend)
+        dialog.connect("response", response)
+        dialog.present()
+
+    def switch_connection(self, backend):
+        if self.connecting or getattr(self, "folder_busy", False):
+            return
+        self.connecting = True
+        self.lookup_action("connection").set_enabled(False)
+        self.lookup_action("preferences").set_enabled(False)
+        if self.preferences is not None:
+            self.preferences.hide()
+        self.status.set_text(tr("Conectando…"))
+        def complete(manifests, error):
+            self.connecting = False
+            self.lookup_action("connection").set_enabled(True)
+            self.lookup_action("preferences").set_enabled(True)
+            if error:
+                self.status.set_text(str(error))
+                self.show_error_dialog(tr("Não foi possível conectar"), error)
+                return
+            self.reset_library_navigation()
+            self.registry = backend
+            self.manifests = manifests
+            self.update_connection_label()
+            self.populate_sidebar()
+            if self.preferences is not None:
+                self.populate_preferences()
+        self.work(backend.connect if isinstance(backend, RemoteClient) else backend.list,
+                  complete, pool=self.library_pool)
 
     def populate_sidebar(self, preferred=None):
         order = {key: index for index, (key, _) in enumerate(CATEGORIES)}
@@ -815,7 +918,8 @@ class Window(Adw.ApplicationWindow):
         selected = self.selected_dictionary()
         if not selected or self.searching():
             return
-        self.run_browse_request(selected, lambda: self.registry.browse_entry(
+        backend = self.registry
+        self.run_browse_request(selected, lambda: backend.browse_entry(
             selected, letter=letter, edge=edge), tr("Nenhum verbete neste índice."))
 
     def jump_index_edge(self, edge):
@@ -839,7 +943,8 @@ class Window(Adw.ApplicationWindow):
         current = self.browse_current_hit
         if self.searching() or not selected or current is None or current["dictionary"] != selected:
             return
-        self.run_browse_request(selected, lambda: self.registry.browse_entry(
+        backend = self.registry
+        self.run_browse_request(selected, lambda: backend.browse_entry(
             selected, current["entry_id"], direction=direction), tr("Limite do dicionário."))
 
     def run_browse_request(self, selected, anchor, empty_message):
@@ -852,9 +957,10 @@ class Window(Adw.ApplicationWindow):
         self.word_next.set_sensitive(False)
         self.status.set_text(tr("Abrindo dicionário…"))
 
+        backend = self.registry
         def load():
             hit = anchor()
-            return self.registry.browse_window(selected, hit["entry_id"]) if hit else None
+            return backend.browse_window(selected, hit["entry_id"]) if hit else None
 
         def complete(window, error):
             if generation != self.generation:
@@ -874,10 +980,11 @@ class Window(Adw.ApplicationWindow):
         self.status.set_text(tr("Abrindo dicionário…"))
         entry_id = self.browse_positions.get(selected)
 
+        backend = self.registry
         def load():
-            window = self.registry.browse_window(selected, entry_id)
+            window = backend.browse_window(selected, entry_id)
             if entry_id is not None and not window["hits"]:
-                window = self.registry.browse_window(selected)
+                window = backend.browse_window(selected)
             return window
 
         def complete(window, error):
@@ -917,10 +1024,14 @@ class Window(Adw.ApplicationWindow):
         self.list_has_before = self.list_has_after = False
         self.status.set_text(tr("Buscando…"))
         dictionary = None if self.scope_all.get_active() else selected
+        if dictionary is None and not self.scope_all.get_active():
+            self.show_empty(tr("Selecione um dicionário"), tr("Escolha uma fonte ou Todos os dicionários."))
+            return GLib.SOURCE_REMOVE
 
         cancel = self.search_cancel
+        backend = self.registry
         def find():
-            return self.registry.search(query, mode="smart", limit=100,
+            return backend.search(query, mode="smart", limit=100,
                                         dictionary=dictionary, cancel=cancel)
 
         def complete(hits, error):
@@ -1299,8 +1410,8 @@ class Window(Adw.ApplicationWindow):
             self.get_clipboard().set(content)
             self.toast_overlay.add_toast(Adw.Toast.new(tr("Verbete copiado")))
 
-    def fetch_media(self, hit, index, fullsize):
-        data,mime = self.registry.get_media(hit["dictionary"], hit["entry_id"], index, fullsize)
+    def fetch_media(self, hit, index, fullsize, backend=None):
+        data,mime = (backend or self.registry).get_media(hit["dictionary"], hit["entry_id"], index, fullsize)
         if mime.startswith("image/"):
             # GdkTexture is immutable and can be constructed on a worker.
             data = Gdk.Texture.new_from_bytes(GLib.Bytes.new(data))
@@ -1330,8 +1441,9 @@ class Window(Adw.ApplicationWindow):
             except Exception as exc:
                 area.append(label(str(exc), "dim-label"))
 
+        backend = self.registry
         self.work(
-            lambda: self.fetch_media(hit,index,False),
+            lambda: self.fetch_media(hit,index,False,backend),
             complete, pool=self.media_pool,
         )
 
@@ -1383,7 +1495,8 @@ class Window(Adw.ApplicationWindow):
                     area.append(picture)
             except Exception as exc:
                 area.append(label(str(exc)))
-        self.work(lambda: self.fetch_media(hit,index,fullsize), complete, pool=self.media_pool)
+        backend = self.registry
+        self.work(lambda: self.fetch_media(hit,index,fullsize,backend), complete, pool=self.media_pool)
 
     def audio_error(self, stream, _):
         if stream is self.audio and stream.get_error():
@@ -1438,6 +1551,17 @@ class Window(Adw.ApplicationWindow):
         page = Adw.PreferencesPage(title=tr("Dicionários"), icon_name="view-list-symbolic")
         self.preferences_page = page
         self.preferences.add(page)
+        if isinstance(self.registry, RemoteClient):
+            group = Adw.PreferencesGroup(title=tr("Biblioteca remota"),
+                description=tr("Somente consulta. Cadastre e mantenha os dicionários no servidor."))
+            page.add(group)
+            self.remove_buttons = []
+            for m in self.manifests:
+                group.add(Adw.ActionRow(title=GLib.markup_escape_text(m["title"]),
+                    subtitle=GLib.markup_escape_text(m["language"] + " · " + m["origin"])))
+            if not self.manifests:
+                group.add(Adw.ActionRow(title=tr("Nenhum dicionário no servidor")))
+            return
         folders = Adw.PreferencesGroup(title=tr("Pastas de dicionários"),
             description="Biblioteca VLF 3 · TEI P5. Atualizar verifica os arquivos da pasta. Reconstruir índices refaz as estruturas de pesquisa e navegação.")
         page.add(folders)
@@ -1456,7 +1580,15 @@ class Window(Adw.ApplicationWindow):
         control.set_sensitive(not busy)
         add.add_suffix(control)
         folders.add(add)
-        for item in self.registry.folders():
+        try:
+            folder_items = self.registry.folders()
+            snapshot = self.registry.library_snapshot()
+        except (OSError, ValueError) as exc:
+            folders.add(Adw.ActionRow(title=tr("Biblioteca indisponível"),
+                                      subtitle=GLib.markup_escape_text(str(exc))))
+            self.remove_buttons = []
+            return
+        for item in folder_items:
             path = item["path"]
             row = Adw.ActionRow(title=GLib.markup_escape_text(path),
                 subtitle=str(item["registered"]) + " dicionário(s)" + ("" if item["available"] else " · Pasta indisponível"))
@@ -1477,7 +1609,6 @@ class Window(Adw.ApplicationWindow):
             row.add_suffix(menu)
             row.add_suffix(remove)
             folders.add(row)
-        snapshot = self.registry.library_snapshot()
         external = {m["id"] for m,_,folder in snapshot if folder is not None}
         installed = Adw.PreferencesGroup(title=tr("Dicionários da biblioteca ativa"))
         page.add(installed)
@@ -1500,6 +1631,8 @@ class Window(Adw.ApplicationWindow):
         if not manifests:
             installed.add(Adw.ActionRow(title=tr("Nenhum dicionário instalado")))
     def choose_dictionary_folder(self):
+        if isinstance(self.registry, RemoteClient):
+            return
         if getattr(self, "folder_busy", False):
             return
         self.choose_file(tr("Selecionar pasta de dicionários VLF"),
@@ -1519,6 +1652,8 @@ class Window(Adw.ApplicationWindow):
         self.update_history_buttons()
 
     def rebuild_dictionary_indexes(self, path):
+        if isinstance(self.registry, RemoteClient):
+            return
         if getattr(self, "folder_busy", False) or self.rebuild_dialog is not None:
             return
         dialog = Adw.MessageDialog(transient_for=self.preferences or self,
@@ -1538,6 +1673,8 @@ class Window(Adw.ApplicationWindow):
         dialog.present()
 
     def scan_dictionary_folder(self, path, *, rebuild=False):
+        if isinstance(self.registry, RemoteClient):
+            return
         if getattr(self, "folder_busy", False):
             return
         self.folder_busy = True
@@ -1579,6 +1716,8 @@ class Window(Adw.ApplicationWindow):
         self.work(operation, complete, pool=self.library_pool)
 
     def restore_hidden(self,path):
+        if isinstance(self.registry, RemoteClient):
+            return
         if getattr(self,"folder_busy",False):
             return
         self.folder_busy = True
@@ -1592,6 +1731,8 @@ class Window(Adw.ApplicationWindow):
         self.work(lambda: self.registry.restore_hidden(path),complete,pool=self.library_pool)
 
     def unlink_dictionary_folder(self, path):
+        if isinstance(self.registry, RemoteClient):
+            return
         if getattr(self, "folder_busy", False):
             return
         dialog = Adw.MessageDialog(transient_for=self.preferences or self, heading=tr("Desvincular pasta?"),
@@ -1615,6 +1756,8 @@ class Window(Adw.ApplicationWindow):
         dialog.present()
 
     def confirm_remove(self, m):
+        if isinstance(self.registry, RemoteClient):
+            return
         if getattr(self, "folder_busy", False):
             return
         dialog = Adw.MessageDialog(transient_for=self.preferences or self, heading=tr("Remover dicionário?"),
@@ -1700,14 +1843,13 @@ class Window(Adw.ApplicationWindow):
         return False
 
 class Application(Adw.Application):
-    def __init__(self, root=None):
+    def __init__(self, root=None, *, registry=None):
         super().__init__(application_id=APP_ID, flags=Gio.ApplicationFlags.NON_UNIQUE)
-        self.registry = reader(root)
-        if isinstance(self.registry, Client):
-            self.registry.health()
+        self.local_root = root
+        self.registry = registry if registry is not None else reader(root)
 
-    def new_window(self):
-        window = Window(self, self.registry)
+    def new_window(self, registry=None):
+        window = Window(self, registry if registry is not None else self.registry)
         window.present()
         return window
 
@@ -1718,8 +1860,31 @@ class Application(Adw.Application):
         else:
             self.new_window()
 
-def main(root=None):
-    return Application(root).run(["verbum"])
+def main(root=None, *, server=None, token_file=None):
+    registry = None
+    if server:
+        if root:
+            raise ValueError("Use --server ou --root, não ambos.")
+        if not token_file:
+            raise ValueError("--server requer --token-file.")
+        registry = RemoteClient(server, Path(token_file).expanduser().read_text().strip())
+    elif token_file:
+        raise ValueError("--token-file requer --server.")
+    return Application(root, registry=registry).run(["verbum"])
+
+def cli_main(argv=None):
+    import argparse
+    import sys
+    parser = argparse.ArgumentParser(prog="verbum-gui")
+    parser.add_argument("--root")
+    parser.add_argument("--server")
+    parser.add_argument("--token-file")
+    args = parser.parse_args(argv)
+    try:
+        return main(args.root, server=args.server, token_file=args.token_file)
+    except (OSError, ValueError) as exc:
+        print("verbum-gui: " + str(exc), file=sys.stderr)
+        return 1
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    raise SystemExit(cli_main())

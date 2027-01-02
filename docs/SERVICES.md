@@ -5,13 +5,14 @@ One source repository, one SPEC, synchronized RPM releases:
 | RPM | Contents | Requires |
 | --- | --- | --- |
 | verbum | Backward-compatible desktop metapackage | verbum-gui |
-| verbum-gui | GTK4/libadwaita reader and desktop integration | verbumd |
+| verbum-gui | GTK4/libadwaita local or remote reader | verbum-core (verbumd recommended for local mode) |
 | verbumd | Lexical daemon, Unix socket and `verbum` CLI | verbum-core |
 | verbum-api | Optional HTTP API 1.0 (read-only) | verbumd |
 | verbum-core | Shared lexical engine, VLF3 reader and private IPC client | Python, lxml |
 | verbum-tools | Independent dictionary production and repair | verbum-core |
 
-The desktop and normal CLI use the same user-scoped daemon. The existing
+The desktop defaults to the user-scoped daemon used by the normal CLI;
+release 93 also permits remote HTTP/HTTPS consultation without a local daemon. The existing
 registry and VLF3 files stay at their current locations; no migration of the
 dictionary format or registry root is required. No GUI library is required by
 the headless packages. Tools still produce and maintain dictionaries offline.

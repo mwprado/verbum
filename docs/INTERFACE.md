@@ -90,3 +90,31 @@ Dois Adw.OverlaySplitView substituem os Gtk.Paned fixos. Abaixo de 980sp o paine
 Alt+Esquerda/Direita navega no histórico; Ctrl+PgUp/PgDn percorre verbetes; Esc limpa a busca; Ctrl+F focaliza a busca. Ctrl+Shift+C copia o conteúdo textual projetado e a fonte, sem áudio ou imagens binários. Ctrl+/− altera o tamanho da leitura de 80 a 200%; Ctrl+0 restaura. O menu contém os controles de zoom e fonte com serifa. Preferências de leitura são locais à janela nesta versão. A interface começa a marcar mensagens estáticas com gettext; catálogos de tradução e a internacionalização integral dos textos dinâmicos ficam para etapa posterior.
 
 Para extrair o catálogo de mensagens: `xgettext --language=Python --keyword=tr --from-code=UTF-8 -o verbum.pot verbum/gtk.py`. As categorias de taxonomia ainda precisam de marcação para extração estática.
+
+
+## Consulta remota (release 93)
+
+Abra o menu principal → Conexão… e informe a URL base do servidor Verbum
+e seu token Bearer. Use HTTPS com certificado confiável ou HTTP somente
+em loopback (por exemplo, por túnel SSH). A GUI conecta, valida a API
+1.0 e carrega o catálogo. A biblioteca atual só é substituída após uma
+conexão bem-sucedida. A escolha é por janela; Nova janela herda a conexão
+atual. O token fica na memória durante a sessão, não é salvo pela GUI.
+
+As buscas, navegação alfabética, histórico e áudio/imagens incorporados
+funcionam pela API. As Preferências remotas exibem o catálogo, sem botões
+de remoção, importação ou reconstrução. Administre as pastas e VLF3 no
+servidor. Use Conexão… → Biblioteca local para voltar ao modo local.
+
+Para iniciar diretamente no servidor remoto:
+
+~~~
+verbum-gui --server https://nas.local/verbum --token-file ~/.config/verbum/nas-token
+~~~
+
+Mantenha o arquivo do token privado (0600). O pacote verbum-gui depende
+do núcleo compartilhado, sem exigir verbumd local; ele apenas recomenda
+verbumd para o modo local. O metapacote verbum preserva a instalação
+completa tradicional. Atualize a API do servidor para release 93 ou
+posterior: ela inclui as rotas de navegação remota. A API permanece
+somente leitura e não publica caminhos de arquivos.
